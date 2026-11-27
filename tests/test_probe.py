@@ -2,7 +2,7 @@
 
 - _map_construct_error 把构造期 ValueError 与 UnicodeError 映射为精确异常
 - scheme 为空时不得丢失提示
-- _check_config 聚合 proxy 与 token 双探测，两坏同时报
+- _check_config 聚合 proxy 与 token 双探测，出错项交异常本体
 - token 纯格式校验，坏 token 不联网即标记
 """
 
@@ -16,7 +16,6 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from finshin_adapter_tg import _probe as probe_mod  # noqa: E402
-from finshin_adapter_tg._credential import CREDENTIAL  # noqa: E402
 from finshin_adapter_tg._errors import (  # noqa: E402
     ProxyAddressError,
     ProxyConnectionRefusedError,
@@ -24,11 +23,21 @@ from finshin_adapter_tg._errors import (  # noqa: E402
     ProxySchemeMissingError,
     TokenError,
 )
-from finshin_sdk.domain import RowStatus  # noqa: E402
+from finshin_sdk.contracts import (  # noqa: E402
+    ConnectionPlan,
+    ProbeContext,
+    ProbeOutcome,
+    ProbeResult,
+    RowStatus,
+)
+from finshin_sdk.domain.config import ConfigPath  # noqa: E402
+from finshin_sdk.domain.ids import SourceCode  # noqa: E402
 
 _check_config = probe_mod._check_config
 _map_construct_error = probe_mod._map_construct_error
-_PROXY_ITEM = probe_mod.PROXY_ITEM
+_SOURCE = SourceCode("adapter.tg")
+_PROXY_ITEM = ConfigPath(source=_SOURCE, section="proxy", key="url")
+_CREDENTIAL_ITEM = ConfigPath(source=_SOURCE, section="credential", key="token")
 
 
 class TestRealProbeNoHang(unittest.TestCase):
@@ -45,7 +54,12 @@ class TestRealProbeNoHang(unittest.TestCase):
             return None
 
         errors = asyncio.run(
-            _check_config("123:abc", "http://127.0.0.1:99999", get_me=ok_get_me)
+            _check_config(
+                _SOURCE,
+                "123:abc",
+                "http://127.0.0.1:99999",
+                get_me=ok_get_me,
+            )
         )
         self.assertIn(_PROXY_ITEM, errors, "非法端口应产出 proxy 错误文案")
 
@@ -89,12 +103,14 @@ class TestCheckConfig(unittest.IsolatedAsyncioTestCase):
     async def _ok_probe(self, proxy: str) -> None:
         return None
 
-    async def _ok_get_me(self, token: str, proxy: str) -> None:
+    @staticmethod
+    async def _ok_get_me(token: str, proxy: str) -> None:
         return None
 
     async def test_all_good_returns_empty(self) -> None:
         """全通过返回空 dict"""
         errors = await _check_config(
+            _SOURCE,
             "123:abc",
             "http://127.0.0.1:7897",
             probe=self._ok_probe,
@@ -109,12 +125,13 @@ class TestCheckConfig(unittest.IsolatedAsyncioTestCase):
             raise TokenError()
 
         errors = await _check_config(
+            _SOURCE,
             "123:abc",
             "http://127.0.0.1:7897",
             probe=self._ok_probe,
             get_me=bad_me,
         )
-        self.assertIn(CREDENTIAL.item, errors)
+        self.assertIn(_CREDENTIAL_ITEM, errors)
 
     async def test_bad_proxy_marks_proxy_only(self) -> None:
         """代理坏时只交代理一条，省掉那次 getMe"""
@@ -128,7 +145,7 @@ class TestCheckConfig(unittest.IsolatedAsyncioTestCase):
             get_me_called["n"] += 1
 
         errors = await _check_config(
-            "123:abc", "aaa", probe=dead_probe, get_me=counting_me
+            _SOURCE, "123:abc", "aaa", probe=dead_probe, get_me=counting_me
         )
         self.assertIn(_PROXY_ITEM, errors)
         self.assertEqual(list(errors), [_PROXY_ITEM], "暂未检测那一条归校验侧标注")
@@ -143,12 +160,13 @@ class TestCheckConfig(unittest.IsolatedAsyncioTestCase):
             get_me_called["n"] += 1
 
         errors = await _check_config(
+            _SOURCE,
             "aaa",
             "http://127.0.0.1:7897",
             probe=self._ok_probe,
             get_me=counting_me,
         )
-        self.assertIn(CREDENTIAL.item, errors)
+        self.assertIn(_CREDENTIAL_ITEM, errors)
         self.assertEqual(get_me_called["n"], 0, "格式非法的 token 应本地判定，不联网")
 
 
@@ -156,75 +174,82 @@ class TestRunChannel(unittest.IsolatedAsyncioTestCase):
     """回归点
 
     - 通道通即交生效地址，token 错也算通道通
-    - 代理类错误换成交出者那句文案，超时归代理项
+    - 字段错误换成交出者那句文案，超时归代理项
     """
 
-    async def test_pass_reports_effective(self) -> None:
-        """全通过交生效地址与空错误表"""
+    async def test_outcomes_by_field_errors(self) -> None:
+        """按字段错与超时交出对应结果"""
+        proxy = "http://127.0.0.1:7897"
+        cases = (
+            ("全通过", {}, proxy, 5, 0, True, proxy, {}),
+            (
+                "代理错",
+                {_PROXY_ITEM: ProxyConnectionRefusedError(proxy=proxy)},
+                proxy,
+                5,
+                0,
+                False,
+                None,
+                {_PROXY_ITEM: "无法连接到代理服务器"},
+            ),
+            (
+                "token 错",
+                {_CREDENTIAL_ITEM: TokenError()},
+                "",
+                5,
+                0,
+                True,
+                None,
+                {_CREDENTIAL_ITEM: "Token 无效"},
+            ),
+            ("预算耗尽", {}, "", 0.01, 1, False, None, {_PROXY_ITEM: "验证超时"}),
+        )
+        for name, errors, proxy, budget, delay, accepted, effective, texts in cases:
+            with self.subTest(name):
+                result = await self._run(errors, proxy, budget, delay)
+                self.assertEqual(result.accepted, accepted)
+                self.assertEqual(result.effective, effective)
+                self.assertEqual(set(result.field_errors), set(texts))
+                for item, text in texts.items():
+                    self.assertIn(text, result.field_errors[item])
 
-        async def ok(token: str, proxy: str) -> dict:
+    async def test_identity_reaches_check_config(self) -> None:
+        """探测沿调用链收到宿主给的来源身份"""
+        seen: list[SourceCode] = []
+
+        async def record(identity: SourceCode, token: str, proxy: str) -> dict:
+            seen.append(identity)
             return {}
 
         with (
-            patch.object(probe_mod, "_check_config", ok),
+            patch.object(probe_mod, "_check_config", record),
             patch.object(probe_mod, "preload_engine"),
             patch.object(probe_mod, "note"),
         ):
-            result = await probe_mod.run_channel("123:abc", "http://127.0.0.1:7897", 5)
+            await probe_mod.run_channel(_SOURCE, "123:abc", "", 5)
 
-        self.assertTrue(result.accepted)
-        self.assertEqual(result.effective, "http://127.0.0.1:7897")
-        self.assertEqual(result.field_errors, {})
+        self.assertEqual(seen, [_SOURCE])
 
-    async def test_proxy_error_not_accepted(self) -> None:
-        """代理类错误交文案且不算通道通过"""
+    async def _run(
+        self,
+        errors: dict[ConfigPath, Exception],
+        proxy: str,
+        budget: float,
+        delay: float,
+    ) -> ProbeResult:
+        """按给定错误表与延时跑一轮通道探测"""
 
-        async def dead(token: str, proxy: str) -> dict:
-            return {_PROXY_ITEM: ProxyConnectionRefusedError(proxy=proxy)}
+        async def fake(identity: SourceCode, token: str, proxy: str) -> dict:
+            if delay:
+                await asyncio.sleep(delay)
+            return errors
 
         with (
-            patch.object(probe_mod, "_check_config", dead),
+            patch.object(probe_mod, "_check_config", fake),
             patch.object(probe_mod, "preload_engine"),
             patch.object(probe_mod, "note"),
         ):
-            result = await probe_mod.run_channel("123:abc", "http://127.0.0.1:7897", 5)
-
-        self.assertFalse(result.accepted)
-        self.assertIsNone(result.effective)
-        self.assertIn("无法连接到代理服务器", result.field_errors[_PROXY_ITEM])
-
-    async def test_token_error_keeps_channel_accepted(self) -> None:
-        """token 错只报字段错，通道本身算通"""
-
-        async def bad_token(token: str, proxy: str) -> dict:
-            return {CREDENTIAL.item: TokenError()}
-
-        with (
-            patch.object(probe_mod, "_check_config", bad_token),
-            patch.object(probe_mod, "preload_engine"),
-            patch.object(probe_mod, "note"),
-        ):
-            result = await probe_mod.run_channel("123:abc", "", 5)
-
-        self.assertTrue(result.accepted)
-        self.assertEqual(result.field_errors, {CREDENTIAL.item: "Token 无效"})
-
-    async def test_budget_timeout_maps_to_proxy_text(self) -> None:
-        """预算耗尽按代理项超时交结果，不上抛"""
-
-        async def slow(token: str, proxy: str) -> dict:
-            await asyncio.sleep(1)
-            return {}
-
-        with (
-            patch.object(probe_mod, "_check_config", slow),
-            patch.object(probe_mod, "preload_engine"),
-            patch.object(probe_mod, "note"),
-        ):
-            result = await probe_mod.run_channel("123:abc", "", 0.01)
-
-        self.assertFalse(result.accepted)
-        self.assertIn("验证超时", result.field_errors[_PROXY_ITEM])
+            return await probe_mod.run_channel(_SOURCE, "123:abc", proxy, budget)
 
 
 class TestProxySection(unittest.TestCase):
@@ -238,14 +263,12 @@ class TestProxySection(unittest.TestCase):
         from finshin_adapter_tg import _config
 
         fields = {field.key: field for field in _config._PROXY_SECTION.fields}
-        self.assertEqual(fields["proxy_mode"].default, "auto")
-        self.assertEqual(fields["proxy_mode"].options, ("auto", "cfg", "sys", "direct"))
-        self.assertEqual(fields["proxy"].default, "")
-        condition = fields["proxy"].visible_when[0]
-        self.assertEqual(condition.key, "proxy_mode")
-        visible = {
-            mode: mode in condition.values for mode in fields["proxy_mode"].options
-        }
+        self.assertEqual(fields["mode"].default, "auto")
+        self.assertEqual(fields["mode"].options, ("auto", "cfg", "sys", "direct"))
+        self.assertEqual(fields["url"].default, "")
+        condition = fields["url"].visible_when[0]
+        self.assertEqual(condition.key, "mode")
+        visible = {mode: mode in condition.values for mode in fields["mode"].options}
         self.assertEqual(
             visible, {"auto": True, "cfg": True, "sys": False, "direct": False}
         )
@@ -259,13 +282,18 @@ class TestBuildPlan(unittest.IsolatedAsyncioTestCase):
     - 配置与系统同端点时系统行标跳过
     """
 
-    def _plan(self, mode: str, cfg: str = "", system: str | None = None):
+    def _plan(
+        self, mode: str, cfg: str = "", system: str | None = None
+    ) -> ConnectionPlan:
         from finshin_adapter_tg import _plan
 
         return _plan.build_connection_plan(
-            {"proxy": {"proxy_mode": mode, "proxy": cfg}},
-            "123:abc",
-            system_proxy=system,
+            ProbeContext(
+                data={"proxy": {"mode": mode, "url": cfg}},
+                identity=_SOURCE,
+                credential="123:abc",
+                system_proxy=system,
+            )
         )
 
     def test_auto_orders_three_rows(self) -> None:
@@ -292,12 +320,17 @@ class TestBuildPlan(unittest.IsolatedAsyncioTestCase):
 
     def test_single_cfg_absent_settles_on_proxy_row(self) -> None:
         """仅配置档留空即缺席，红点落代理项"""
-        from finshin_sdk.domain import ProbeOutcome
-
         plan = self._plan("cfg")
         self.assertEqual(plan.channels, ())
         verdict = plan.finish(ProbeOutcome())
         self.assertEqual(list(verdict.field_errors), [_PROXY_ITEM])
+
+    def test_system_mode_absent_settles_on_mode_row(self) -> None:
+        """系统代理缺席时红点落代理模式项"""
+        plan = self._plan("sys")
+        verdict = plan.finish(ProbeOutcome())
+        mode_item = ConfigPath(source=_SOURCE, section="proxy", key="mode")
+        self.assertEqual(list(verdict.field_errors), [mode_item])
 
     def test_direct_mode_budget_shorter(self) -> None:
         """直连通道预算短于代理通道"""

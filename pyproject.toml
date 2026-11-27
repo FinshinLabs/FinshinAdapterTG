@@ -18,9 +18,6 @@ dependencies = [
     "aiohttp-socks==0.11.0",
 ]
 
-[tool.finshin-adapter]
-platform = "tg"
-
 [project.entry-points."finshin.adapters"]
 tg = "finshin_adapter_tg.entry:parts"
 

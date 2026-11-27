@@ -1,6 +1,6 @@
 """Telegram 交互端口
 
-- 统一文字外发、存在性探测与提及片段
+- 统一文字外发与存在性探测
 - 媒体外发按内容种类交出去，本端口只管分派
 """
 
@@ -10,9 +10,13 @@ from typing import TYPE_CHECKING
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types import Message
 
-from finshin_sdk import InteractionPort
+from finshin_sdk.contracts import InteractionPort
 from finshin_sdk.domain import ContentKind
-from finshin_sdk.dto import MessageRefDTO, OutboundPayloadDTO, PrincipalDTO
+from finshin_sdk.dto import (
+    MessageRefDTO,
+    OutboundPayloadDTO,
+    PrincipalDTO,
+)
 
 from ._errors import guard_send, is_vanished
 from ._fields import build_ref, chat_id_of, reply_id_of
@@ -22,7 +26,7 @@ if TYPE_CHECKING:
     from aiogram import Bot
 
 # 外发分段
-_SEGMENT_SIZE = 4000  # 字符，平台上限 4096 留 96 给提及前缀与实体偏移
+_SEGMENT_SIZE = 4000  # 字符，平台上限 4096 留分段余量
 _FLOOD_THRESHOLD = 5  # 段，总段数超此值时段间休眠防频控
 _SEGMENT_SLEEP_SECONDS = 1.0  # 秒
 
@@ -46,7 +50,6 @@ class TelegramInteractionPort(InteractionPort):
         principal: PrincipalDTO,
         content: OutboundPayloadDTO,
         *,
-        mention: bool = False,
         reply_ref: MessageRefDTO | None = None,
     ) -> MessageRefDTO | None:
         """发送消息
@@ -55,9 +58,7 @@ class TelegramInteractionPort(InteractionPort):
         - 媒体附言写入附文
         """
         if content.kind == ContentKind.TEXT:
-            return await self._send_text(
-                principal, content.text, mention=mention, reply_ref=reply_ref
-            )
+            return await self._send_text(principal, content.text, reply_ref=reply_ref)
         if content.kind == ContentKind.UNKNOWN:
             raise ValueError(f"不支持的外发内容种类: {content.kind}")
         return await self._media.send(principal, content, reply_ref=reply_ref)
@@ -79,27 +80,18 @@ class TelegramInteractionPort(InteractionPort):
             return not is_vanished(exc)
         return True
 
-    def mention_fragment(self, principal: PrincipalDTO) -> str:
-        """生成提及文本片段
-
-        - 名称取用户段，深链只靠用户标识
-        """
-        return f"[{principal.user}](tg://user?id={principal.user})"
-
     async def _send_text(
         self,
         principal: PrincipalDTO,
         text: str,
         *,
-        mention: bool,
         reply_ref: MessageRefDTO | None,
     ) -> MessageRefDTO | None:
         """发送文字
 
         - 超长按分段阈值切片
         """
-        body = f"{self.mention_fragment(principal)} {text}" if mention else text
-        chunks = _split_chunks(body)
+        chunks = _split_chunks(text)
         sent: Message | None = None
         for index, chunk in enumerate(chunks):
             sent = await guard_send(
@@ -113,4 +105,8 @@ class TelegramInteractionPort(InteractionPort):
             if len(chunks) > _FLOOD_THRESHOLD and index < len(chunks) - 1:
                 await asyncio.sleep(_SEGMENT_SLEEP_SECONDS)
 
-        return build_ref(sent, principal.container) if sent is not None else None
+        return (
+            build_ref(sent, principal.container, principal.platform)
+            if sent is not None
+            else None
+        )

@@ -9,10 +9,8 @@ from aiogram.enums import ChatType, ContentType
 from aiogram.types import Message, User
 
 from finshin_sdk.domain import ChatScope, ContentKind
-from finshin_sdk.domain.ids import ContainerCode, MessageId, UserId
+from finshin_sdk.domain.ids import ContainerCode, MessageId, PlatformCode, UserId
 from finshin_sdk.dto import MessageRefDTO
-
-from ._config import PLATFORM
 
 _ANONYMOUS_USER = UserId("unknown")  # 匿名代发无 user 段时的占位值
 _GROUP_PREFIX = "g"  # 容器段的群聊前缀，私聊是 u
@@ -89,10 +87,12 @@ def sender_id(message: Message) -> UserId:
     return user_id_of(message.from_user)
 
 
-def build_ref(message: Message, container: ContainerCode) -> MessageRefDTO:
+def build_ref(
+    message: Message, container: ContainerCode, platform: PlatformCode
+) -> MessageRefDTO:
     """构造消息定位三元组"""
     return MessageRefDTO(
-        platform=PLATFORM,
+        platform=platform,
         container=container,
         message_id=MessageId(str(message.message_id)),
     )

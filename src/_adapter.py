@@ -5,11 +5,14 @@
 
 from typing import Any
 
-from finshin_sdk import BaseAdapter, InteractionPort, RouterBuilder
-from finshin_sdk.domain import RouteSink
+from finshin_sdk.contracts import (
+    BaseAdapter,
+    InteractionPort,
+    RouterBuilder,
+    RouteSink,
+)
 from finshin_sdk.domain.ids import PlatformCode
 
-from ._config import PLATFORM
 from ._interaction import TelegramInteractionPort
 from ._normalize import NormalizeMiddleware
 from ._session import SSLUnverifiedSession
@@ -22,20 +25,25 @@ class TelegramAdapter(BaseAdapter):
     - 交出事件分发器作路由挂载口、清单编译器与中间件挂载点
     """
 
-    def __init__(self, token: str, *, proxy: str | None = None) -> None:
+    def __init__(
+        self, token: str, *, proxy: str | None = None, platform: PlatformCode
+    ) -> None:
         # 起主窗不等引擎库，故重依赖到函数体内才入场
         from aiogram import Bot, Dispatcher
 
+        self._platform = platform
         self._bot = Bot(token=token, session=SSLUnverifiedSession(proxy=proxy))
         self._dispatcher = Dispatcher()
         self._interaction = TelegramInteractionPort(self._bot)
-        self._normalizer = NormalizeMiddleware(self._interaction, self._bot)
+        self._normalizer = NormalizeMiddleware(
+            self._interaction, self._bot, self._platform
+        )
         self._dispatcher.update.outer_middleware(self._normalizer)
 
     @property
     def platform(self) -> PlatformCode:
         """平台标识"""
-        return PLATFORM
+        return self._platform
 
     @property
     def interaction(self) -> InteractionPort:

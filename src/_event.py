@@ -14,7 +14,7 @@ from aiogram.enums import MessageEntityType
 from aiogram.types import Message, Update
 
 from finshin_sdk.domain import ContentKind, is_flag_name, make_container
-from finshin_sdk.domain.ids import ChatId, MessageId, UserId
+from finshin_sdk.domain.ids import ChatId, MessageId, PlatformCode, UserId
 from finshin_sdk.dto import (
     CommandDTO,
     ContentDTO,
@@ -23,7 +23,6 @@ from finshin_sdk.dto import (
     PrincipalDTO,
 )
 
-from ._config import PLATFORM
 from ._fields import (
     build_ref,
     display_name,
@@ -114,11 +113,24 @@ def _reply_to_bot(reply: Message | None, identity: BotIdentity) -> bool:
 def _entry_of(message: Message, kind: ContentKind, slot: int = 0) -> MediaEntryDTO:
     """构造一张媒体的索引条目
 
-    - 媒体不下载，条目只报种类、消息 id 与该张附文
+    - 媒体不下载，条目报种类、远端标识、消息 id 与该张附文
     """
+    file_id = ""
+    match kind:
+        case ContentKind.PHOTO:
+            file_id = message.photo[-1].file_id if message.photo else ""
+        case ContentKind.DOCUMENT:
+            file_id = message.document.file_id if message.document else ""
+        case ContentKind.VIDEO:
+            file_id = message.video.file_id if message.video else ""
+        case ContentKind.ANIMATION:
+            file_id = message.animation.file_id if message.animation else ""
+        case ContentKind.AUDIO:
+            audio = message.audio or message.voice
+            file_id = audio.file_id if audio else ""
     return MediaEntryDTO(
         kind=kind,
-        local_path="",
+        file_id=file_id,
         slot=slot,
         message_id=MessageId(str(message.message_id)),
         caption=message.caption or "",
@@ -127,6 +139,7 @@ def _entry_of(message: Message, kind: ContentKind, slot: int = 0) -> MediaEntryD
 
 def _event_of(
     message: Message,
+    platform: PlatformCode,
     identity: BotIdentity,
     *,
     text: str,
@@ -144,9 +157,9 @@ def _event_of(
     reply = message.reply_to_message
 
     return InboundEventDTO(
-        ref=build_ref(message, container),
+        ref=build_ref(message, container, platform),
         principal=PrincipalDTO(
-            platform=PLATFORM,
+            platform=platform,
             container=container,
             user=user_id,
         ),
@@ -155,7 +168,7 @@ def _event_of(
         container_name=message.chat.title or message.chat.first_name or "",
         display_name=display_name(message),
         command=command,
-        reply_ref=build_ref(reply, container) if reply is not None else None,
+        reply_ref=build_ref(reply, container, platform) if reply is not None else None,
         reply_text=reply_text_of(reply) if reply is not None else "",
         reply_kind=kind_of(reply.content_type)
         if reply is not None
@@ -169,7 +182,10 @@ def _event_of(
 
 
 def normalize_update(
-    update: Update, *, identity: BotIdentity = _UNKNOWN_IDENTITY
+    update: Update,
+    platform: PlatformCode,
+    *,
+    identity: BotIdentity = _UNKNOWN_IDENTITY,
 ) -> InboundEventDTO | None:
     """归一一条更新
 
@@ -184,6 +200,7 @@ def normalize_update(
 
     return _event_of(
         message,
+        platform,
         identity,
         text=message.text or message.caption or "",
         command=_parse_command(message.text or ""),
@@ -192,7 +209,10 @@ def normalize_update(
 
 
 def normalize_album(
-    messages: Sequence[Message], *, identity: BotIdentity = _UNKNOWN_IDENTITY
+    messages: Sequence[Message],
+    platform: PlatformCode,
+    *,
+    identity: BotIdentity = _UNKNOWN_IDENTITY,
 ) -> InboundEventDTO | None:
     """并组相册为一条归一事件
 
@@ -211,6 +231,7 @@ def normalize_album(
 
     return _event_of(
         ordered[0],
+        platform,
         identity,
         text=caption,
         command=CommandDTO(),

@@ -13,7 +13,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from aiogram.exceptions import TelegramAPIError  # noqa: E402
 from aiogram.methods import SendMessage  # noqa: E402
 
-from finshin_adapter_tg._config import PLATFORM  # noqa: E402
 from finshin_adapter_tg._fields import chat_id_of  # noqa: E402
 from finshin_adapter_tg._interaction import (  # noqa: E402
     TelegramInteractionPort,
@@ -23,6 +22,7 @@ from finshin_sdk.domain import ContentKind  # noqa: E402
 from finshin_sdk.domain.ids import (  # noqa: E402
     ContainerCode,
     MessageId,
+    PlatformCode,
     UserId,
 )
 from finshin_sdk.dto import (  # noqa: E402
@@ -33,11 +33,12 @@ from finshin_sdk.dto import (  # noqa: E402
 from finshin_sdk.exceptions import MessageVanishedError  # noqa: E402
 
 _SEGMENT = 4000
+_PLATFORM = PlatformCode("tg")
 
 
 def _principal(container: str = "u456", user: str = "456") -> PrincipalDTO:
     return PrincipalDTO(
-        platform=PLATFORM,
+        platform=_PLATFORM,
         container=ContainerCode(container),
         user=UserId(user),
     )
@@ -45,7 +46,7 @@ def _principal(container: str = "u456", user: str = "456") -> PrincipalDTO:
 
 def _ref(container: str = "u456", message_id: str = "7") -> MessageRefDTO:
     return MessageRefDTO(
-        platform=PLATFORM,
+        platform=_PLATFORM,
         container=ContainerCode(container),
         message_id=MessageId(message_id),
     )
@@ -166,15 +167,6 @@ class TestSendDispatch(unittest.IsolatedAsyncioTestCase):
             )
         sleep.assert_not_awaited()
         self.assertEqual(len(self.bot.calls), 5)
-
-    async def test_mention_prepends_link(self) -> None:
-        await self.port.send_message(
-            _principal(),
-            OutboundPayloadDTO(kind=ContentKind.TEXT, text="点名"),
-            mention=True,
-        )
-        text = self.bot.calls[0][1]["text"]
-        self.assertTrue(text.startswith("[456](tg://user?id=456) 点名"))
 
     async def test_reply_ref_passed(self) -> None:
         await self.port.send_message(

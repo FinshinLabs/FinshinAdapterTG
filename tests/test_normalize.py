@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from aiogram.types import (  # noqa: E402
     Animation,
+    Audio,
     Chat,
     Dice,
     Document,
@@ -25,18 +26,23 @@ from aiogram.types import (  # noqa: E402
     PhotoSize,
     Update,
     User,
+    Video,
+    Voice,
 )
 
 from finshin_adapter_tg import _normalize as normalize_mod  # noqa: E402
 from finshin_adapter_tg._event import (  # noqa: E402
     BotIdentity,
+    _entry_of,
     normalize_album,
     normalize_update,
 )
 from finshin_adapter_tg._normalize import NormalizeMiddleware  # noqa: E402
 from finshin_adapter_tg.features.album import AlbumCollector  # noqa: E402
 from finshin_sdk.domain import ChatScope, ContentKind  # noqa: E402
-from finshin_sdk.domain.ids import UserId  # noqa: E402
+from finshin_sdk.domain.ids import PlatformCode, UserId  # noqa: E402
+
+_PLATFORM = PlatformCode("tg")
 
 _GROUP = Chat(id=-100123, type="supergroup", title="测试群")
 _PRIVATE = Chat(id=456, type="private")
@@ -80,7 +86,7 @@ def _update(chat: Chat = _GROUP, **fields: Any) -> Update:
 
 def _event(update: Update, identity: BotIdentity = _NO_IDENTITY) -> Any:
     """归一并断言非空"""
-    event = normalize_update(update, identity=identity)
+    event = normalize_update(update, _PLATFORM, identity=identity)
     assert event is not None
     return event
 
@@ -120,10 +126,11 @@ class TestScopeAndContent(unittest.TestCase):
 
     def test_photo_takes_caption(self) -> None:
         photo = PhotoSize(file_id="p", file_unique_id="u", width=90, height=90)
-        big = PhotoSize(file_id="p", file_unique_id="u", width=800, height=600)
+        big = PhotoSize(file_id="big", file_unique_id="u", width=800, height=600)
         event = _event(_update(photo=[photo, big], caption="附言"))
         self.assertEqual(event.content.text, "附言")
         self.assertEqual([m.kind for m in event.content.media], [ContentKind.PHOTO])
+        self.assertEqual(event.content.media[0].file_id, "big")
 
     def test_document_caption_keeps_text_only(self) -> None:
         """正文只交附文原文，种类在媒体条目里"""
@@ -131,6 +138,60 @@ class TestScopeAndContent(unittest.TestCase):
         event = _event(_update(document=document, caption="说明书"))
         self.assertEqual(event.content.text, "说明书")
         self.assertEqual([m.kind for m in event.content.media], [ContentKind.DOCUMENT])
+        self.assertEqual(event.content.media[0].file_id, "d")
+
+    def test_media_carries_remote_file_id(self) -> None:
+        """各媒体种类交自身标识，语音与音频同走音频类"""
+        cases = (
+            (
+                {
+                    "video": Video(
+                        file_id="v",
+                        file_unique_id="vu",
+                        width=1,
+                        height=1,
+                        duration=1,
+                    )
+                },
+                "v",
+            ),
+            (
+                {"audio": Audio(file_id="a", file_unique_id="au", duration=1)},
+                "a",
+            ),
+            (
+                {"voice": Voice(file_id="voice", file_unique_id="voiceu", duration=1)},
+                "voice",
+            ),
+            (
+                {
+                    "animation": Animation(
+                        file_id="anim",
+                        file_unique_id="animu",
+                        width=1,
+                        height=1,
+                        duration=1,
+                    )
+                },
+                "anim",
+            ),
+        )
+        for fields, expected in cases:
+            with self.subTest(file_id=expected):
+                event = _event(_update(**fields))
+                self.assertEqual(event.content.media[0].file_id, expected)
+
+    def test_media_without_file_id_is_empty(self) -> None:
+        """平台没给照片档时交空串"""
+        message = Message(
+            message_id=7,
+            date=datetime(2026, 10, 16, 12, 0),
+            chat=_GROUP,
+            from_user=_USER,
+            photo=[],
+        )
+        entry = _entry_of(message, ContentKind.PHOTO)
+        self.assertEqual(entry.file_id, "")
 
     def test_media_without_caption_has_no_text(self) -> None:
         """没附文的纯图归一后仍是没正文"""
@@ -165,7 +226,7 @@ class TestScopeAndContent(unittest.TestCase):
         self.assertEqual([m.kind for m in event.content.media], [ContentKind.UNKNOWN])
 
     def test_non_message_update_returns_none(self) -> None:
-        self.assertIsNone(normalize_update(Update(update_id=1)))
+        self.assertIsNone(normalize_update(Update(update_id=1), _PLATFORM))
 
 
 class TestCommandParsing(unittest.TestCase):
@@ -375,7 +436,9 @@ class TestNormalizeMiddleware(unittest.IsolatedAsyncioTestCase):
             seen.update(data)
             return "passed"
 
-        middleware = NormalizeMiddleware(None, bot=_FakeBot())  # type: ignore[arg-type]
+        middleware = NormalizeMiddleware(  # type: ignore[arg-type]
+            None, bot=_FakeBot(), platform=_PLATFORM
+        )
         result = await middleware(_next, event, {})
         self.assertEqual(result, "passed")
         return seen
@@ -411,7 +474,12 @@ class TestAlbumMerge(unittest.TestCase):
     def test_anchor_first_item(self) -> None:
         """锚点与正文取最小消息 id 的那条"""
         event = normalize_album(
-            [_album_message(12), _album_message(10, "图集"), _album_message(11, "次张")]
+            [
+                _album_message(12),
+                _album_message(10, "图集"),
+                _album_message(11, "次张"),
+            ],
+            _PLATFORM,
         )
         assert event is not None
         self.assertEqual(event.ref.message_id, "10")
@@ -421,7 +489,9 @@ class TestAlbumMerge(unittest.TestCase):
 
     def test_every_item_keeps_id_and_caption(self) -> None:
         """逐张留消息 id 与自带附文，缺附文填空串"""
-        event = normalize_album([_album_message(10, "图集"), _album_message(11)])
+        event = normalize_album(
+            [_album_message(10, "图集"), _album_message(11)], _PLATFORM
+        )
         assert event is not None
         media = event.content.media
         self.assertEqual([m.slot for m in media], [0, 1])
@@ -433,13 +503,13 @@ class TestAlbumMerge(unittest.TestCase):
 
     def test_caption_not_parsed_as_command(self) -> None:
         """附文里的斜杠头不当命令"""
-        event = normalize_album([_album_message(10, "/help")])
+        event = normalize_album([_album_message(10, "/help")], _PLATFORM)
         assert event is not None
         self.assertFalse(event.command.matched)
         self.assertFalse(event.command.format_error)
 
     def test_empty_group(self) -> None:
-        self.assertIsNone(normalize_album([]))
+        self.assertIsNone(normalize_album([], _PLATFORM))
 
 
 class TestAlbumMiddleware(unittest.IsolatedAsyncioTestCase):
@@ -457,7 +527,9 @@ class TestAlbumMiddleware(unittest.IsolatedAsyncioTestCase):
 
     def _middleware(self) -> NormalizeMiddleware:
         """建中间件，收口由派发驱动"""
-        middleware = NormalizeMiddleware(None, bot=_FakeBot())  # type: ignore[arg-type]
+        middleware = NormalizeMiddleware(  # type: ignore[arg-type]
+            None, bot=_FakeBot(), platform=_PLATFORM
+        )
         middleware._albums = AlbumCollector(middleware._flush_album)
         return middleware
 

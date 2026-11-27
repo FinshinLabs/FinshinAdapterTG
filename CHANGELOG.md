@@ -6,6 +6,18 @@
 
 ## [Unreleased]
 
+### ⚠️ Breaking Changes
+
+- **适配器契约入口统一**：
+  - 契约类型改从 `finshin_sdk.contracts` 取。
+  - `parts()` 只交 `source`、`assemble`、`engine_preload`、`credential` 四件。
+  - 检查计划改由来源声明的 `plan_specs` 交出，本仓交一条 `ConnectionPlanSpec`。
+  - 连接检查计划改收 `PlanContext`。
+- **出站提及下线**：
+  - `send_message` 的 `mention` 参数与 `mention_fragment` 删除。
+  - 外发文字不再拼 `tg://user` 链接，引用仍走 `reply_ref`。
+- **代理配置键改名**：代理模式与代理地址的键名由 `proxy_mode`、`proxy` 改为 `mode`、`url`，旧键不再读取。
+
 ---
 
 ## [0.3.0] - 2026-11-26

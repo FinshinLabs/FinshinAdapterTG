@@ -9,8 +9,11 @@ from typing import Any
 from aiogram import BaseMiddleware, Bot
 from aiogram.types import TelegramObject, Update
 
-from finshin_sdk import HandlerContext, InteractionPort
-from finshin_sdk.domain.ids import UserId
+from finshin_sdk.contracts import (
+    HandlerContext,
+    InteractionPort,
+)
+from finshin_sdk.domain.ids import PlatformCode, UserId
 
 from ._event import BotIdentity, normalize_album, normalize_update
 from ._log import fail
@@ -20,10 +23,13 @@ from .features.album import AlbumBatch, AlbumCollector, UpdateHandler
 class NormalizeMiddleware(BaseMiddleware):
     """归一化中间件"""
 
-    def __init__(self, interaction: InteractionPort, bot: Bot) -> None:
+    def __init__(
+        self, interaction: InteractionPort, bot: Bot, platform: PlatformCode
+    ) -> None:
         super().__init__()
         self._interaction = interaction
         self._bot = bot
+        self._platform = platform
         self._albums = AlbumCollector(self._flush_album)
 
     def drop_albums(self) -> None:
@@ -45,7 +51,7 @@ class NormalizeMiddleware(BaseMiddleware):
             try:
                 identity = await self._identity()
                 if message.media_group_id is None:
-                    inbound = normalize_update(event, identity=identity)
+                    inbound = normalize_update(event, self._platform, identity=identity)
                 else:
                     await self._albums.collect(message, handler, event, data)
                     return None
@@ -68,7 +74,9 @@ class NormalizeMiddleware(BaseMiddleware):
 
     async def _flush_album(self, batch: AlbumBatch) -> None:
         """相册事件归一与放行"""
-        inbound = normalize_album(batch.items, identity=await self._identity())
+        inbound = normalize_album(
+            batch.items, self._platform, identity=await self._identity()
+        )
         if inbound is not None:
             batch.data["ctx"] = HandlerContext(
                 event=inbound,

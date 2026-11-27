@@ -126,7 +126,7 @@ class MediaSender:
                 reply_ref,
             )
 
-        return build_ref(sent, principal.container)
+        return build_ref(sent, principal.container, principal.platform)
 
     async def _native(
         self,

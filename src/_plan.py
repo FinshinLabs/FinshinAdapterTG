@@ -7,23 +7,25 @@
 from collections.abc import Mapping
 from functools import partial
 
-from finshin_sdk.domain import (
-    ConfigValues,
+from finshin_sdk.contracts import (
     ConnectionPlan,
     PlanVerdict,
     ProbeChannel,
+    ProbeContext,
     ProbeOutcome,
     ProbeResult,
     ProbeRow,
     RowStatus,
 )
-from finshin_sdk.domain.config import ConfigPath, ConfigValue
+from finshin_sdk.domain.config import (
+    ConfigPath,
+    ConfigValue,
+)
+from finshin_sdk.domain.ids import SourceCode
 
-from ._config import SOURCE
+from ._config import PROXY_ITEM, PROXY_MODE_ITEM
 from ._messages import ConnectionMessage
-from ._probe import PROXY_ITEM, run_channel
-
-_MODE_ITEM = ConfigPath(source=SOURCE, section="proxy", key="proxy_mode")
+from ._probe import mode_item, proxy_item, run_channel
 
 # 通道探测预算（秒），与探针共用同一份
 _PROBE_BUDGET = 9.0
@@ -37,34 +39,29 @@ _AUTO = "auto"
 _SINGLE_MODES = (_CFG, _SYS, _DIRECT)
 
 
-def build_connection_plan(
-    values: ConfigValues, token: str, *, system_proxy: str | None = None
-) -> ConnectionPlan:
-    """按当前配置造一份检查计划
-
-    - 自动档按配置代理、系统代理、直连排序
-    - 单路档只留选定一路，缺地址即缺席
-    - 配置与系统代理同端点时去重
-    """
-    section = values.get("proxy") or {}
+def build_connection_plan(context: ProbeContext) -> ConnectionPlan:
+    """按当前配置造一份检查计划"""
+    section = context.data.get(PROXY_ITEM.section) or {}
     mode = _mode_of(section)
-    configured = str(section.get("proxy") or "").strip()
-    system = (system_proxy or "").strip()
+    configured = str(section.get(PROXY_ITEM.key) or "").strip()
+    token = context.credential
+    identity = context.identity
+    system = (context.system_proxy or "").strip()
 
     rows: list[ProbeRow] = []
     channels: list[ProbeChannel] = []
     if mode == _AUTO:
-        rows, channels = _auto_plan(configured, system, token)
+        rows, channels = _auto_plan(identity, configured, system, token)
     elif mode == _CFG:
         rows, channels = _single_plan(
-            _CFG, configured, ConnectionMessage.MODE_CFG_ABSENT, token
+            identity, _CFG, configured, ConnectionMessage.MODE_CFG_ABSENT, token
         )
     elif mode == _SYS:
         rows, channels = _single_plan(
-            _SYS, system, ConnectionMessage.MODE_SYS_ABSENT, token
+            identity, _SYS, system, ConnectionMessage.MODE_SYS_ABSENT, token
         )
     else:
-        rows, channels = _single_plan(_DIRECT, "", "", token)
+        rows, channels = _single_plan(identity, _DIRECT, "", "", token)
 
     return ConnectionPlan(
         rows=tuple(rows),
@@ -72,6 +69,7 @@ def build_connection_plan(
         reuse_key=(mode, configured, system if mode in (_AUTO, _SYS) else ""),
         finish=partial(
             _finish,
+            identity=identity,
             mode=mode,
             configured=configured,
             channels=tuple(channels),
@@ -85,12 +83,12 @@ def _mode_of(section: Mapping[str, ConfigValue]) -> str:
 
     - 词表外的值按自动档处理，红点交给本地类型校验
     """
-    mode = str(section.get("proxy_mode") or "").strip()
+    mode = str(section.get(PROXY_MODE_ITEM.key) or "").strip()
     return mode if mode in (_AUTO, *_SINGLE_MODES) else _AUTO
 
 
 def _auto_plan(
-    configured: str, system: str, token: str
+    identity: SourceCode, configured: str, system: str, token: str
 ) -> tuple[list[ProbeRow], list[ProbeChannel]]:
     """自动档的行与通道"""
     rows: list[ProbeRow] = []
@@ -98,7 +96,9 @@ def _auto_plan(
 
     if configured:
         rows.append(
-            _channel_row(_CFG, ConnectionMessage.ROW_CFG, configured, token, channels)
+            _channel_row(
+                identity, _CFG, ConnectionMessage.ROW_CFG, configured, token, channels
+            )
         )
     else:
         rows.append(
@@ -130,26 +130,29 @@ def _auto_plan(
         )
     else:
         rows.append(
-            _channel_row(_SYS, ConnectionMessage.ROW_SYS, system, token, channels)
+            _channel_row(
+                identity, _SYS, ConnectionMessage.ROW_SYS, system, token, channels
+            )
         )
 
     rows.append(
-        _channel_row(_DIRECT, ConnectionMessage.ROW_DIRECT, "", token, channels)
+        _channel_row(
+            identity, _DIRECT, ConnectionMessage.ROW_DIRECT, "", token, channels
+        )
     )
     return rows, channels
 
 
 def _single_plan(
-    row_id: str, proxy: str, absent: str, token: str
+    identity: SourceCode, row_id: str, proxy: str, absent: str, token: str
 ) -> tuple[list[ProbeRow], list[ProbeChannel]]:
-    """单路档的行与通道
-
-    - 缺地址即一行缺席，不发探测
-    """
+    """造单路档的行与通道，缺地址时只交一行缺席"""
     rows: list[ProbeRow] = []
     channels: list[ProbeChannel] = []
     if row_id == _DIRECT or proxy:
-        rows.append(_channel_row(row_id, _row_title(row_id), proxy, token, channels))
+        rows.append(
+            _channel_row(identity, row_id, _row_title(row_id), proxy, token, channels)
+        )
     else:
         rows.append(
             ProbeRow(
@@ -163,6 +166,7 @@ def _single_plan(
 
 
 def _channel_row(
+    identity: SourceCode,
     row_id: str,
     title: str,
     proxy: str,
@@ -176,7 +180,7 @@ def _channel_row(
             row_id=row_id,
             label=_via_label(row_id, proxy),
             budget=budget,
-            run=partial(run_channel, token, proxy, budget),
+            run=partial(run_channel, identity, token, proxy, budget),
         )
     )
     return ProbeRow(row_id=row_id, title=title)
@@ -212,42 +216,46 @@ def _same_endpoint(left: str, right: str) -> bool:
     return _endpoint_key(left) == _endpoint_key(right)
 
 
-def _fault_row(mode: str) -> ConfigPath:
+def _fault_row(identity: SourceCode, mode: str) -> ConfigPath:
     """代理不通时标红哪一行
 
     - 代理项藏掉的档位，报错不能落在看不见的那行上
     """
-    return PROXY_ITEM if mode in (_AUTO, _CFG) else _MODE_ITEM
+    if mode in (_AUTO, _CFG):
+        return proxy_item(identity)
+    return mode_item(identity)
 
 
 def _finish(
     outcome: ProbeOutcome,
     *,
+    identity: SourceCode,
     mode: str,
     configured: str,
     channels: tuple[ProbeChannel, ...],
     rows: tuple[ProbeRow, ...],
 ) -> PlanVerdict:
-    """收一轮结果并给出裁决
+    """按通过通道或最高优先级失败收尾
 
-    - 有通道通过即按它的字段错误收尾，无错记通过或降级
-    - 全挂时取优先级最高那一路的错误，多路聚成一句引导
-    - 一个探测都没发的缺席轮，把缺席句标到该档看得见的那一行
+    - 缺席轮把缺席句标到该档看得见的那一行
     """
     if outcome.accepted is not None:
         return _accepted_verdict(outcome.accepted, mode, configured)
 
+    proxy_key = proxy_item(identity)
     failed = [(row, res) for row, res in outcome.results if not res.accepted]
     for _, result in failed:
-        if PROXY_ITEM in result.field_errors:
+        if proxy_key in result.field_errors:
             base = (
                 ConnectionMessage.ALL_FAIL
                 if len(channels) > 1
-                else result.field_errors[PROXY_ITEM]
+                else result.field_errors[proxy_key]
             )
             return PlanVerdict(
                 field_errors={
-                    _fault_row(mode): f"{base}\n{ConnectionMessage.PROXY_GUIDE}"
+                    _fault_row(
+                        identity, mode
+                    ): f"{base}\n{ConnectionMessage.PROXY_GUIDE}"
                 },
                 failure_detail=ConnectionMessage.DIAG_ADVICE_NONE,
             )
@@ -258,14 +266,14 @@ def _finish(
             )
         if result.detail:
             return PlanVerdict(
-                field_errors={_fault_row(mode): result.detail},
+                field_errors={_fault_row(identity, mode): result.detail},
                 failure_detail=ConnectionMessage.DIAG_ADVICE_NONE,
             )
     if not channels:
         absent = next((row for row in rows if row.status == RowStatus.FAIL), None)
         if absent is not None:
             return PlanVerdict(
-                field_errors={_fault_row(mode): absent.detail},
+                field_errors={_fault_row(identity, mode): absent.detail},
                 failure_detail=ConnectionMessage.DIAG_ADVICE_NONE,
             )
     return PlanVerdict(failure_detail=ConnectionMessage.DIAG_ADVICE_NONE)

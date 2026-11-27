@@ -1,31 +1,44 @@
 """Telegram 适配器入口
 
-- 交出配置段、装配、检查计划、预热、平台显示名与凭证声明
+- 交出配置来源、装配、预热与凭证声明
 """
 
-from finshin_sdk import AdapterParts, BaseAdapter
+from finshin_sdk.contracts import (
+    AdapterParts,
+    BaseAdapter,
+    ProbeSpec,
+    SourceDeclaration,
+)
+from finshin_sdk.domain.ids import PlatformCode
 
-from ._config import SECTIONS
+from ._config import PROXY_ITEM, PROXY_MODE_ITEM, SECTIONS
 from ._credential import CREDENTIAL
 from ._plan import build_connection_plan
 from ._probe import preload_engine
 
 
-def _assemble(token: str, proxy: str | None) -> BaseAdapter:
+def _assemble(token: str, proxy: str | None, platform: PlatformCode) -> BaseAdapter:
     """造出 Telegram 的运行时"""
     # 起主窗不等引擎库，适配器到函数体内才入场
     from ._adapter import TelegramAdapter
 
-    return TelegramAdapter(token=token, proxy=proxy)
+    return TelegramAdapter(token=token, proxy=proxy, platform=platform)
 
 
 def parts() -> AdapterParts:
-    """交出本适配器入口模块的六件"""
+    """交出本适配器入口模块的四件"""
     return AdapterParts(
-        title="Telegram",
-        sections=SECTIONS,
+        source=SourceDeclaration(
+            title="Telegram",
+            sections=SECTIONS,
+            probes=(
+                ProbeSpec(
+                    run=build_connection_plan,
+                    covers=(PROXY_MODE_ITEM, PROXY_ITEM),
+                ),
+            ),
+        ),
         assemble=_assemble,
-        plan_for=build_connection_plan,
         engine_preload=preload_engine,
         credential=CREDENTIAL,
     )

@@ -1,7 +1,7 @@
 """插件清单编译的单元测试
 
 - stdlib unittest，走真 Dispatcher 喂归一中间件，不触网
-- 运行：python -m pytest devtools/tests/test_router_bridge.py -v
+- 运行：python -m pytest finshin/adapter/tg/tests/test_router_bridge.py -v
 - 回归点 1：同份清单每次编译交出全新一只 Router
 - 回归点 2：routes 的顺序即匹配优先级，先判真的那条办完即停
 - 回归点 3：谓词只吃归一后的处理上下文，处理函数按位置收原始消息
@@ -25,8 +25,13 @@ from finshin_adapter_tg._router_bridge import (  # noqa: E402
     _Predicate,
     build_router,
 )
-from finshin_sdk import HandlerContext  # noqa: E402
-from finshin_sdk.domain import MessageRoute  # noqa: E402
+from finshin_sdk.contracts import (  # noqa: E402
+    HandlerContext,
+    MessageRoute,
+)
+from finshin_sdk.domain.ids import PlatformCode  # noqa: E402
+
+_PLATFORM = PlatformCode("tg")
 
 _GROUP = Chat(id=-100123, type="supergroup", title="测试群")
 _USER = User(id=456, is_bot=False, first_name="三")
@@ -47,9 +52,6 @@ class _SilentInteraction:
 
     async def send_message(self, principal: Any, payload: Any, **_kw: Any) -> None:
         return None
-
-    def mention_fragment(self, principal: Any) -> str:
-        return ""
 
 
 def _route(sink: list[str], name: str, head: str) -> MessageRoute:
@@ -107,7 +109,9 @@ class _DispatchCase(unittest.IsolatedAsyncioTestCase):
         self.sink: list[str] = []
         self.dispatcher = Dispatcher()
         self.dispatcher.update.outer_middleware(
-            NormalizeMiddleware(_SilentInteraction(), bot=_FakeBot())  # type: ignore[arg-type]
+            NormalizeMiddleware(  # type: ignore[arg-type]
+                _SilentInteraction(), bot=_FakeBot(), platform=_PLATFORM
+            )
         )
 
     async def _feed(self, text: str) -> None:

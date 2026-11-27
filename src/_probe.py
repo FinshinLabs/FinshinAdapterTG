@@ -14,8 +14,9 @@ from typing import Any
 import aiohttp_socks
 from aiohttp import ClientOSError
 
-from finshin_sdk.domain import ProbeResult
+from finshin_sdk.contracts import ProbeResult
 from finshin_sdk.domain.config import ConfigPath
+from finshin_sdk.domain.ids import SourceCode
 from finshin_sdk.exceptions import (
     ConnectivityError,
     ProbeCrashedError,
@@ -23,7 +24,7 @@ from finshin_sdk.exceptions import (
     ServerUnreachableError,
 )
 
-from ._config import SOURCE
+from ._config import PROXY_ITEM, PROXY_MODE_ITEM
 from ._credential import CREDENTIAL, TOKEN_PATTERN
 from ._errors import (
     DirectTimeoutError,
@@ -38,9 +39,6 @@ from ._errors import (
 )
 from ._log import note
 from ._messages import ConnectionMessage
-
-# 本适配器交出的代理项，探测错误与面板标红共用同一身份
-PROXY_ITEM = ConfigPath(source=SOURCE, section="proxy", key="proxy")
 
 # 异常到文案的映射，沿继承链取最近的一条
 _TEXTS: dict[type, str] = {
@@ -185,7 +183,37 @@ def preload_engine() -> None:
     from ._session import SSLUnverifiedSession as _Session  # noqa: F401
 
 
+def proxy_item(identity: SourceCode) -> ConfigPath:
+    """拼代理项的完整身份
+
+    - 探测错误与面板标红共用这条身份
+    """
+    return ConfigPath(source=identity, section=PROXY_ITEM.section, key=PROXY_ITEM.key)
+
+
+def mode_item(identity: SourceCode) -> ConfigPath:
+    """拼代理模式项的完整身份
+
+    - 代理项藏掉的档位，报错不能落在看不见的那行上
+    """
+    return ConfigPath(
+        source=identity,
+        section=PROXY_MODE_ITEM.section,
+        key=PROXY_MODE_ITEM.key,
+    )
+
+
+def _credential_item(identity: SourceCode) -> ConfigPath:
+    """拼凭证项的完整身份"""
+    return ConfigPath(
+        source=identity,
+        section=CREDENTIAL.item.section,
+        key=CREDENTIAL.item.key,
+    )
+
+
 async def _check_config(
+    identity: SourceCode,
     token: str,
     proxy: str,
     probe: Callable[[str], Awaitable[None]] = _probe_proxy,
@@ -197,42 +225,49 @@ async def _check_config(
     - 坏掉的字段交出异常本体
     - 代理失败时只交代理错误
     """
+    proxy_key = proxy_item(identity)
+    credential_key = _credential_item(identity)
     try:
         await probe(proxy)
     except ConnectivityError as e:
-        return {PROXY_ITEM: e}
+        return {proxy_key: e}
 
     if not _is_token_wellformed(token):
-        return {CREDENTIAL.item: TokenFormatError()}
+        return {credential_key: TokenFormatError()}
 
     errors: dict[ConfigPath, Exception] = {}
     try:
         await get_me(token, proxy)
     except TokenError as e:
-        errors[CREDENTIAL.item] = e
+        errors[credential_key] = e
     except ConnectivityError as e:
         # getMe 阶段才暴露的网络问题归到 proxy
-        errors[PROXY_ITEM] = e
+        errors[proxy_key] = e
 
     return errors
 
 
-async def run_channel(token: str, proxy: str, budget: float) -> ProbeResult:
+async def run_channel(
+    identity: SourceCode, token: str, proxy: str, budget: float
+) -> ProbeResult:
     """预算内探测单个通道
 
     - 轮次入口已在首帧前预触引擎，此处兜底漏触的直调方
     - 通道通即交生效地址，token 错也算通道通
-    - 代理类错误换成文案随结果交出
+    - 字段错误换成文案随结果交出
     """
     preload_engine()
     started = time.monotonic()
+    proxy_key = proxy_item(identity)
     try:
-        errors = await asyncio.wait_for(_check_config(token, proxy), timeout=budget)
+        errors = await asyncio.wait_for(
+            _check_config(identity, token, proxy), timeout=budget
+        )
     except TimeoutError:
-        errors = {PROXY_ITEM: ProbeTimeoutError()}
+        errors = {proxy_key: ProbeTimeoutError()}
     except Exception:
         # 探测自己崩了，按兜底行报检查异常
-        errors = {PROXY_ITEM: ProbeCrashedError()}
+        errors = {proxy_key: ProbeCrashedError()}
     via = (
         ConnectionMessage.VIA_DIRECT
         if not proxy
@@ -243,6 +278,6 @@ async def run_channel(token: str, proxy: str, budget: float) -> ProbeResult:
         return ProbeResult(accepted=True, effective=proxy)
     texts = {key: _describe(value) for key, value in errors.items()}
     return ProbeResult(
-        accepted=PROXY_ITEM not in errors,
+        accepted=proxy_key not in errors,
         field_errors=texts,
     )

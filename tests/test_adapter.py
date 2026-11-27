@@ -17,6 +17,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from finshin_adapter_tg._adapter import TelegramAdapter  # noqa: E402
 from finshin_adapter_tg._interaction import TelegramInteractionPort  # noqa: E402
+from finshin_sdk.domain.ids import PlatformCode  # noqa: E402
+
+_PLATFORM = PlatformCode("tg")
 
 
 class _FakeDispatcher:
@@ -35,7 +38,7 @@ class TestAdapterLifecycle(unittest.IsolatedAsyncioTestCase):
     """启停转调"""
 
     async def asyncSetUp(self) -> None:
-        self.adapter = TelegramAdapter(token="123456:ABCdef")
+        self.adapter = TelegramAdapter(token="123456:ABCdef", platform=_PLATFORM)
         self.dispatcher = _FakeDispatcher()
         self.adapter._dispatcher = self.dispatcher  # type: ignore[assignment]
 
