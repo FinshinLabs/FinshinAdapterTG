@@ -9,12 +9,13 @@ import sys
 import unittest
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from aiogram.types import (  # noqa: E402
+from aiogram import Bot
+from aiogram.types import (
     Animation,
     Audio,
     Chat,
@@ -30,17 +31,18 @@ from aiogram.types import (  # noqa: E402
     Voice,
 )
 
-from finshin_adapter_tg import _normalize as normalize_mod  # noqa: E402
-from finshin_adapter_tg._event import (  # noqa: E402
+from finshin_adapter_tg import _normalize as normalize_mod
+from finshin_adapter_tg._event import (
     BotIdentity,
     _entry_of,
     normalize_album,
     normalize_update,
 )
-from finshin_adapter_tg._normalize import NormalizeMiddleware  # noqa: E402
-from finshin_adapter_tg.features.album import AlbumCollector  # noqa: E402
-from finshin_sdk.domain import ChatScope, ContentKind  # noqa: E402
-from finshin_sdk.domain.ids import PlatformCode, UserId  # noqa: E402
+from finshin_adapter_tg._normalize import NormalizeMiddleware
+from finshin_adapter_tg.features.album import AlbumCollector
+from finshin_sdk.contracts import InteractionPort
+from finshin_sdk.domain import ChatScope, ContentKind
+from finshin_sdk.domain.ids import PlatformCode, UserId
 
 _PLATFORM = PlatformCode("tg")
 
@@ -48,8 +50,8 @@ _GROUP = Chat(id=-100123, type="supergroup", title="测试群")
 _PRIVATE = Chat(id=456, type="private")
 _USER = User(id=456, is_bot=False, first_name="三", last_name="张")
 _BOT = User(id=777, is_bot=True, first_name="机器人", username="MyBot")
-_IDENTITY = BotIdentity(user_id=UserId("777"), username="MyBot")
-_NO_IDENTITY = BotIdentity()
+_SELF_BOT = BotIdentity(user_id=UserId("777"), username="MyBot")
+_NO_BOT = BotIdentity()
 
 
 async def _dispatch_pass() -> None:
@@ -66,10 +68,24 @@ class _FakeBot:
     """只回答自身身份的假 bot
 
     - 归一化中间件只取 me()
+    - 不继承 aiogram 的 Bot：那样会带出真会话，误触的外发悄悄联网，故在注入处 cast
     """
 
     async def me(self) -> User:
         return _BOT
+
+
+class _SilentInteraction(InteractionPort):
+    """不外发也不探测的假交互端口
+
+    - 归一化中间件只把它塞进处理上下文，本文件无用例外发
+    """
+
+    async def send_message(self, principal: Any, content: Any, **_kw: Any) -> None:
+        return None
+
+    async def probe_existence(self, target: Any) -> bool:
+        return False
 
 
 def _update(chat: Chat = _GROUP, **fields: Any) -> Update:
@@ -84,9 +100,9 @@ def _update(chat: Chat = _GROUP, **fields: Any) -> Update:
     return Update(update_id=1, message=message)
 
 
-def _event(update: Update, identity: BotIdentity = _NO_IDENTITY) -> Any:
+def _event(update: Update, bot: BotIdentity = _NO_BOT) -> Any:
     """归一并断言非空"""
-    event = normalize_update(update, _PLATFORM, identity=identity)
+    event = normalize_update(update, _PLATFORM, bot=bot)
     assert event is not None
     return event
 
@@ -142,7 +158,7 @@ class TestScopeAndContent(unittest.TestCase):
 
     def test_media_carries_remote_file_id(self) -> None:
         """各媒体种类交自身标识，语音与音频同走音频类"""
-        cases = (
+        cases: tuple[tuple[dict[str, Any], str], ...] = (
             (
                 {
                     "video": Video(
@@ -298,7 +314,7 @@ class TestMentionAndReply(unittest.TestCase):
     def _mention_event(self, text: str, length: int, offset: int = 0) -> Any:
         """按 mention 实体归一并回传事件"""
         entity = MessageEntity(type="mention", offset=offset, length=length)
-        return _event(_update(text=text, entities=[entity]), _IDENTITY)
+        return _event(_update(text=text, entities=[entity]), _SELF_BOT)
 
     def test_mention_bot_identity(self) -> None:
         """点名本机即算提到，点名别的机器人不算"""
@@ -314,7 +330,7 @@ class TestMentionAndReply(unittest.TestCase):
 
     def test_text_mention_hits_bot_id(self) -> None:
         entity = MessageEntity(type="text_mention", offset=0, length=2, user=_BOT)
-        event = _event(_update(text="点了你", entities=[entity]), _IDENTITY)
+        event = _event(_update(text="点了你", entities=[entity]), _SELF_BOT)
         self.assertTrue(event.is_mention_bot)
 
     def test_identity_unknown_marks_nothing(self) -> None:
@@ -329,7 +345,7 @@ class TestMentionAndReply(unittest.TestCase):
             from_user=_BOT,
             text="我答过的话",
         )
-        event = _event(_update(text="接着说", reply_to_message=quoted), _IDENTITY)
+        event = _event(_update(text="接着说", reply_to_message=quoted), _SELF_BOT)
         self.assertTrue(event.reply_to_bot)
         self.assertEqual(event.reply_text, "我答过的话")
 
@@ -341,7 +357,7 @@ class TestMentionAndReply(unittest.TestCase):
             from_user=_USER,
             text="他人发言",
         )
-        event = _event(_update(text="追问", reply_to_message=quoted), _IDENTITY)
+        event = _event(_update(text="追问", reply_to_message=quoted), _SELF_BOT)
         self.assertFalse(event.reply_to_bot)
 
 
@@ -436,8 +452,8 @@ class TestNormalizeMiddleware(unittest.IsolatedAsyncioTestCase):
             seen.update(data)
             return "passed"
 
-        middleware = NormalizeMiddleware(  # type: ignore[arg-type]
-            None, bot=_FakeBot(), platform=_PLATFORM
+        middleware = NormalizeMiddleware(
+            _SilentInteraction(), bot=cast(Bot, _FakeBot()), platform=_PLATFORM
         )
         result = await middleware(_next, event, {})
         self.assertEqual(result, "passed")
@@ -527,8 +543,8 @@ class TestAlbumMiddleware(unittest.IsolatedAsyncioTestCase):
 
     def _middleware(self) -> NormalizeMiddleware:
         """建中间件，收口由派发驱动"""
-        middleware = NormalizeMiddleware(  # type: ignore[arg-type]
-            None, bot=_FakeBot(), platform=_PLATFORM
+        middleware = NormalizeMiddleware(
+            _SilentInteraction(), bot=cast(Bot, _FakeBot()), platform=_PLATFORM
         )
         middleware._albums = AlbumCollector(middleware._flush_album)
         return middleware

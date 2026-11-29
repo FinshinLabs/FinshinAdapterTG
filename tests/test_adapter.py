@@ -15,9 +15,9 @@ from typing import cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from finshin_adapter_tg._adapter import TelegramAdapter  # noqa: E402
-from finshin_adapter_tg._interaction import TelegramInteractionPort  # noqa: E402
-from finshin_sdk.domain.ids import PlatformCode  # noqa: E402
+from finshin_adapter_tg._adapter import TelegramAdapter
+from finshin_adapter_tg._interaction import TelegramInteractionPort
+from finshin_sdk.domain.ids import PlatformCode
 
 _PLATFORM = PlatformCode("tg")
 

@@ -14,7 +14,7 @@ from finshin_sdk.domain.ids import PlatformCode
 TOKEN_PATTERN = re.compile(r"(\d+):[A-Za-z0-9_-]+")
 
 
-def _identity(token: str, platform: PlatformCode) -> str:
+def _instance_code(token: str, platform: PlatformCode) -> str:
     """从 token 推导身份码
 
     - 结构非法返回空串
@@ -28,5 +28,5 @@ CREDENTIAL = CredentialSpec(
     desc="从 @BotFather 获取，形如 123456:ABCDEF",
     invalid="Token 格式不正确\n应形如 123456:ABCDEF",
     item=ConfigRef("credential", "token"),
-    identity=_identity,
+    instance_code=_instance_code,
 )

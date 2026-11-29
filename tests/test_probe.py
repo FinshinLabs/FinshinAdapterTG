@@ -9,29 +9,30 @@
 import asyncio
 import sys
 import unittest
+from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from finshin_adapter_tg import _probe as probe_mod  # noqa: E402
-from finshin_adapter_tg._errors import (  # noqa: E402
+from finshin_adapter_tg import _probe as probe_mod
+from finshin_adapter_tg._errors import (
     ProxyAddressError,
     ProxyConnectionRefusedError,
     ProxySchemeError,
     ProxySchemeMissingError,
     TokenError,
 )
-from finshin_sdk.contracts import (  # noqa: E402
+from finshin_sdk.contracts import (
     ConnectionPlan,
     ProbeContext,
     ProbeOutcome,
     ProbeResult,
     RowStatus,
 )
-from finshin_sdk.domain.config import ConfigPath  # noqa: E402
-from finshin_sdk.domain.ids import SourceCode  # noqa: E402
+from finshin_sdk.domain.config import ConfigPath
+from finshin_sdk.domain.ids import SourceCode
 
 _check_config = probe_mod._check_config
 _map_construct_error = probe_mod._map_construct_error
@@ -232,14 +233,16 @@ class TestRunChannel(unittest.IsolatedAsyncioTestCase):
 
     async def _run(
         self,
-        errors: dict[ConfigPath, Exception],
+        errors: Mapping[ConfigPath, Exception],
         proxy: str,
         budget: float,
         delay: float,
     ) -> ProbeResult:
         """按给定错误表与延时跑一轮通道探测"""
 
-        async def fake(identity: SourceCode, token: str, proxy: str) -> dict:
+        async def fake(
+            identity: SourceCode, token: str, proxy: str
+        ) -> Mapping[ConfigPath, Exception]:
             if delay:
                 await asyncio.sleep(delay)
             return errors
@@ -261,10 +264,15 @@ class TestProxySection(unittest.TestCase):
     def test_defaults_and_visibility(self) -> None:
         """模式默认自动，代理项只在自动与仅配置两档可见"""
         from finshin_adapter_tg import _config
+        from finshin_adapter_tg._config import ProxyMode
 
         fields = {field.key: field for field in _config._PROXY_SECTION.fields}
-        self.assertEqual(fields["mode"].default, "auto")
-        self.assertEqual(fields["mode"].options, ("auto", "cfg", "sys", "direct"))
+        self.assertEqual(
+            tuple(mode.value for mode in ProxyMode),
+            ("auto", "cfg", "sys", "direct"),
+        )
+        self.assertIs(fields["mode"].default, ProxyMode.AUTO)
+        self.assertEqual(fields["mode"].options, tuple(ProxyMode))
         self.assertEqual(fields["url"].default, "")
         condition = fields["url"].visible_when[0]
         self.assertEqual(condition.key, "mode")
@@ -290,7 +298,7 @@ class TestBuildPlan(unittest.IsolatedAsyncioTestCase):
         return _plan.build_connection_plan(
             ProbeContext(
                 data={"proxy": {"mode": mode, "url": cfg}},
-                identity=_SOURCE,
+                source=_SOURCE,
                 credential="123:abc",
                 system_proxy=system,
             )

@@ -13,23 +13,24 @@ import sys
 import unittest
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from aiogram import Dispatcher  # noqa: E402
-from aiogram.types import Chat, Message, Update, User  # noqa: E402
+from aiogram import Bot, Dispatcher
+from aiogram.types import Chat, Message, Update, User
 
-from finshin_adapter_tg._normalize import NormalizeMiddleware  # noqa: E402
-from finshin_adapter_tg._router_bridge import (  # noqa: E402
+from finshin_adapter_tg._normalize import NormalizeMiddleware
+from finshin_adapter_tg._router_bridge import (
     _Predicate,
     build_router,
 )
-from finshin_sdk.contracts import (  # noqa: E402
+from finshin_sdk.contracts import (
     HandlerContext,
+    InteractionPort,
     MessageRoute,
 )
-from finshin_sdk.domain.ids import PlatformCode  # noqa: E402
+from finshin_sdk.domain.ids import PlatformCode
 
 _PLATFORM = PlatformCode("tg")
 
@@ -39,7 +40,10 @@ _BOT = User(id=777, is_bot=True, first_name="机器人", username="MyBot")
 
 
 class _FakeBot:
-    """只回答自身身份的假 bot"""
+    """只回答自身身份的假 bot
+
+    - 不继承 aiogram 的 Bot：那样会带出真会话，误触的外发悄悄联网，故在注入处 cast
+    """
 
     id = 777
 
@@ -47,11 +51,14 @@ class _FakeBot:
         return _BOT
 
 
-class _SilentInteraction:
-    """不外发内容的假交互端口"""
+class _SilentInteraction(InteractionPort):
+    """不外发也不探测的假交互端口"""
 
-    async def send_message(self, principal: Any, payload: Any, **_kw: Any) -> None:
+    async def send_message(self, principal: Any, content: Any, **_kw: Any) -> None:
         return None
+
+    async def probe_existence(self, target: Any) -> bool:
+        return False
 
 
 def _route(sink: list[str], name: str, head: str) -> MessageRoute:
@@ -109,15 +116,15 @@ class _DispatchCase(unittest.IsolatedAsyncioTestCase):
         self.sink: list[str] = []
         self.dispatcher = Dispatcher()
         self.dispatcher.update.outer_middleware(
-            NormalizeMiddleware(  # type: ignore[arg-type]
-                _SilentInteraction(), bot=_FakeBot(), platform=_PLATFORM
+            NormalizeMiddleware(
+                _SilentInteraction(), bot=cast(Bot, _FakeBot()), platform=_PLATFORM
             )
         )
 
     async def _feed(self, text: str) -> None:
         """喂一条群消息"""
         await self.dispatcher.feed_update(
-            _FakeBot(),  # type: ignore[arg-type]
+            cast(Bot, _FakeBot()),
             Update(update_id=1, message=_make_message(text)),
         )
 

@@ -10,27 +10,27 @@ from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from aiogram.exceptions import TelegramAPIError  # noqa: E402
-from aiogram.methods import SendMessage  # noqa: E402
+from aiogram.exceptions import TelegramAPIError
+from aiogram.methods import SendMessage
 
-from finshin_adapter_tg._fields import chat_id_of  # noqa: E402
-from finshin_adapter_tg._interaction import (  # noqa: E402
+from finshin_adapter_tg._fields import chat_id_of
+from finshin_adapter_tg._interaction import (
     TelegramInteractionPort,
     _split_chunks,
 )
-from finshin_sdk.domain import ContentKind  # noqa: E402
-from finshin_sdk.domain.ids import (  # noqa: E402
+from finshin_sdk.domain import ContentKind
+from finshin_sdk.domain.ids import (
     ContainerCode,
     MessageId,
     PlatformCode,
     UserId,
 )
-from finshin_sdk.dto import (  # noqa: E402
+from finshin_sdk.dto import (
     MessageRefDTO,
     OutboundPayloadDTO,
     PrincipalDTO,
 )
-from finshin_sdk.exceptions import MessageVanishedError  # noqa: E402
+from finshin_sdk.exceptions import MessageVanishedError
 
 _SEGMENT = 4000
 _PLATFORM = PlatformCode("tg")
@@ -89,6 +89,9 @@ class _FakeBot:
 
     async def send_voice(self, **kwargs: object) -> _FakeSent:
         return self._record("send_voice", **kwargs)
+
+    async def send_audio(self, **kwargs: object) -> _FakeSent:
+        return self._record("send_audio", **kwargs)
 
     async def send_document(self, **kwargs: object) -> _FakeSent:
         return self._record("send_document", **kwargs)
@@ -207,7 +210,7 @@ class TestSendDispatch(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIsNone(self.bot.calls[0][1]["caption"])
 
-    async def test_video_animation_audio_take_native_form(self) -> None:
+    async def test_video_animation_audio_take_first_form(self) -> None:
         cases = (
             (ContentKind.VIDEO, "send_video", "video"),
             (ContentKind.ANIMATION, "send_animation", "animation"),
@@ -222,7 +225,7 @@ class TestSendDispatch(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(name, expected_name)
                 self.assertIn(arg, kwargs)
 
-    async def test_audio_rejected_falls_back_to_document(self) -> None:
+    async def test_voice_rejected_takes_audio(self) -> None:
         bot = _FakeBot(
             _api_error("Bad Request: can't parse OGG entity"), only={"send_voice"}
         )
@@ -230,9 +233,70 @@ class TestSendDispatch(unittest.IsolatedAsyncioTestCase):
         await port.send_message(
             _principal(), OutboundPayloadDTO(kind=ContentKind.AUDIO, local_path="a.mp3")
         )
-        self.assertEqual(
-            [name for name, _ in bot.calls], ["send_voice", "send_document"]
+        self.assertEqual([name for name, _ in bot.calls], ["send_voice", "send_audio"])
+        self.assertIn("voice", bot.calls[0][1])
+        self.assertIn("audio", bot.calls[1][1])
+
+    async def test_voice_and_audio_rejected_fall_back_to_document(self) -> None:
+        bot = _FakeBot(
+            _api_error("Bad Request: file is too big"),
+            only={"send_voice", "send_audio"},
         )
+        port = TelegramInteractionPort(bot)  # type: ignore[arg-type]
+        await port.send_message(
+            _principal(), OutboundPayloadDTO(kind=ContentKind.AUDIO, local_path="a.mp3")
+        )
+        self.assertEqual(
+            [name for name, _ in bot.calls],
+            ["send_voice", "send_audio", "send_document"],
+        )
+        self.assertIn("document", bot.calls[-1][1])
+
+    async def test_audio_all_forms_rejected_raises(self) -> None:
+        bot = _FakeBot(
+            _api_error("Bad Request: file is too big"),
+            only={"send_voice", "send_audio", "send_document"},
+        )
+        port = TelegramInteractionPort(bot)  # type: ignore[arg-type]
+        with self.assertRaises(TelegramAPIError):
+            await port.send_message(
+                _principal(),
+                OutboundPayloadDTO(kind=ContentKind.AUDIO, local_path="a.mp3"),
+            )
+        self.assertEqual(
+            [name for name, _ in bot.calls],
+            ["send_voice", "send_audio", "send_document"],
+        )
+
+    async def test_animation_rejected_takes_video(self) -> None:
+        bot = _FakeBot(
+            _api_error("Bad Request: wrong file type"), only={"send_animation"}
+        )
+        port = TelegramInteractionPort(bot)  # type: ignore[arg-type]
+        await port.send_message(
+            _principal(),
+            OutboundPayloadDTO(kind=ContentKind.ANIMATION, local_path="a.gif"),
+        )
+        self.assertEqual(
+            [name for name, _ in bot.calls], ["send_animation", "send_video"]
+        )
+        self.assertIn("video", bot.calls[-1][1])
+
+    async def test_animation_and_video_rejected_fall_back_to_document(self) -> None:
+        bot = _FakeBot(
+            _api_error("Bad Request: wrong file type"),
+            only={"send_animation", "send_video"},
+        )
+        port = TelegramInteractionPort(bot)  # type: ignore[arg-type]
+        await port.send_message(
+            _principal(),
+            OutboundPayloadDTO(kind=ContentKind.ANIMATION, local_path="a.gif"),
+        )
+        self.assertEqual(
+            [name for name, _ in bot.calls],
+            ["send_animation", "send_video", "send_document"],
+        )
+        self.assertIn("document", bot.calls[-1][1])
 
     async def test_oversized_photo_falls_back_to_document(self) -> None:
         bot = _FakeBot(_api_error("Bad Request: file is too big"), only={"send_photo"})
@@ -243,6 +307,7 @@ class TestSendDispatch(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             [name for name, _ in bot.calls], ["send_photo", "send_document"]
         )
+        self.assertIn("document", bot.calls[-1][1])
 
     async def test_document_failure_not_retried(self) -> None:
         bot = _FakeBot(_api_error("Bad Request: file is too big"))

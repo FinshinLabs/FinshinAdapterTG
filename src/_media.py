@@ -1,9 +1,9 @@
 """媒体外发
 
-- 按内容种类选原生形态，形态被拒即改按文件发
-- 同一份本地照片重复外发改按已上传的标识发
+- 按内容种类逐级换形态
 """
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -13,7 +13,7 @@ from aiogram.types import FSInputFile, Message
 from finshin_sdk.domain import ContentKind
 from finshin_sdk.dto import MessageRefDTO, OutboundPayloadDTO, PrincipalDTO
 
-from ._errors import guard_send, is_vanished, translate
+from ._errors import guard_send
 from ._fields import build_ref, chat_id_of, reply_id_of
 from ._log import note
 
@@ -25,6 +25,34 @@ _MAX_ENTRIES = 64
 
 # 一份本地文件的身份：路径、改动时刻与字节数
 _FileKey = tuple[str, int, int]
+
+
+@dataclass(frozen=True)
+class _Step:
+    """一级外发形态"""
+
+    name: str
+    arg: str
+    photo: bool = False
+
+
+_DOCUMENT_STEP = _Step("send_document", "document")
+
+# 每种内容按序试的形态步表
+_STEPS: dict[ContentKind, tuple[_Step, ...]] = {
+    ContentKind.PHOTO: (_Step("send_photo", "photo", photo=True), _DOCUMENT_STEP),
+    ContentKind.VIDEO: (_Step("send_video", "video"), _DOCUMENT_STEP),
+    ContentKind.ANIMATION: (
+        _Step("send_animation", "animation"),
+        _Step("send_video", "video"),
+        _DOCUMENT_STEP,
+    ),
+    ContentKind.AUDIO: (
+        _Step("send_voice", "voice"),
+        _Step("send_audio", "audio"),
+        _DOCUMENT_STEP,
+    ),
+}
 
 
 def _photo_id_of(sent: Message) -> str | None:
@@ -93,7 +121,7 @@ class MediaSender:
         """发送媒体
 
         - 同一份照片重复外发时按已记下的标识发，文件体只传一次
-        - 形态被拒即改按文件发
+        - 形态被拒即按内容种类的下一级形态重试，末级按文件发
         - 文件名缺省取路径末段
         - 引用原消息已删属目标失效，不换形态重发
         """
@@ -106,73 +134,43 @@ class MediaSender:
             if content.kind == ContentKind.PHOTO
             else None
         )
-        try:
-            sent = await guard_send(
-                self._native(content.kind, file, caption, chat_id, reply_id, photo_key),
-                reply_ref,
-            )
-        except TelegramAPIError as exc:
-            if reply_ref is not None and is_vanished(exc):
-                raise translate(exc, reply_ref) from None
-            if content.kind == ContentKind.DOCUMENT:
-                raise
-            sent = await guard_send(
-                self._bot.send_document(
-                    chat_id=chat_id,
-                    document=file,
-                    caption=caption,
-                    reply_to_message_id=reply_id,
-                ),
-                reply_ref,
-            )
+        steps = _STEPS.get(content.kind, (_DOCUMENT_STEP,))
+        last = len(steps) - 1
+        index = 0
+        while True:
+            try:
+                sent = await guard_send(
+                    self._attempt(
+                        steps[index], file, caption, chat_id, reply_id, photo_key
+                    ),
+                    reply_ref,
+                )
+            except TelegramAPIError:
+                if index == last:
+                    raise
+                index += 1
+                continue
+            return build_ref(sent, principal.container, principal.platform)
 
-        return build_ref(sent, principal.container, principal.platform)
-
-    async def _native(
+    async def _attempt(
         self,
-        kind: ContentKind,
+        step: _Step,
         file: FSInputFile,
         caption: str | None,
         chat_id: int,
         reply_id: int | None,
         photo_key: _FileKey | None,
     ) -> Message:
-        """按内容种类选原生形态发送
-
-        - 音频一律走语音条，能不能显成播放器由平台判定
-        - 词表内没有专属形态的种类按文件发
-        """
-        match kind:
-            case ContentKind.PHOTO:
-                return await self._photo(file, caption, chat_id, reply_id, photo_key)
-            case ContentKind.VIDEO:
-                return await self._bot.send_video(
-                    chat_id=chat_id,
-                    video=file,
-                    caption=caption,
-                    reply_to_message_id=reply_id,
-                )
-            case ContentKind.ANIMATION:
-                return await self._bot.send_animation(
-                    chat_id=chat_id,
-                    animation=file,
-                    caption=caption,
-                    reply_to_message_id=reply_id,
-                )
-            case ContentKind.AUDIO:
-                return await self._bot.send_voice(
-                    chat_id=chat_id,
-                    voice=file,
-                    caption=caption,
-                    reply_to_message_id=reply_id,
-                )
-            case _:
-                return await self._bot.send_document(
-                    chat_id=chat_id,
-                    document=file,
-                    caption=caption,
-                    reply_to_message_id=reply_id,
-                )
+        """按一级形态发一次"""
+        if step.photo:
+            return await self._photo(file, caption, chat_id, reply_id, photo_key)
+        send = getattr(self._bot, step.name)
+        return await send(
+            chat_id=chat_id,
+            caption=caption,
+            reply_to_message_id=reply_id,
+            **{step.arg: file},
+        )
 
     async def _photo(
         self,
@@ -185,7 +183,6 @@ class MediaSender:
         """发送照片
 
         - 没记过标识即上传本体，从回执记下标识
-        - 平台不认这个标识即扔掉这条，改回本体重传一次
         """
         stored = self._photo_ids.take(photo_key) if photo_key is not None else None
         body_sent = stored is None

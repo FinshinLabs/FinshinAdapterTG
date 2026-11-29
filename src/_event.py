@@ -53,7 +53,7 @@ class BotIdentity:
     username: str = ""
 
 
-_UNKNOWN_IDENTITY = BotIdentity()
+_UNKNOWN_BOT = BotIdentity()
 
 
 def _parse_command(text: str) -> CommandDTO:
@@ -80,34 +80,34 @@ def _parse_command(text: str) -> CommandDTO:
     return CommandDTO(matched=True, head=head, pieces=tuple(pieces[1:]))
 
 
-def _mentions_bot(message: Message, identity: BotIdentity) -> bool:
+def _mentions_bot(message: Message, bot: BotIdentity) -> bool:
     """判定正文是否点名本机器人
 
     - 用户名点名按文本比对，无用户名的点名按用户标识比对
     """
-    if not message.entities or not (identity.username or identity.user_id):
+    if not message.entities or not (bot.username or bot.user_id):
         return False
 
     for entity in message.entities:
         match entity.type:
             case MessageEntityType.MENTION:
                 named = entity.extract_from(message.text or "")
-                target = _BOT_PREFIX + identity.username
-                if identity.username and named.casefold() == target.casefold():
+                target = _BOT_PREFIX + bot.username
+                if bot.username and named.casefold() == target.casefold():
                     return True
             case MessageEntityType.TEXT_MENTION:
                 user = entity.user
-                if user is not None and identity.user_id:
-                    if user_id_of(user) == identity.user_id:
+                if user is not None and bot.user_id:
+                    if user_id_of(user) == bot.user_id:
                         return True
     return False
 
 
-def _reply_to_bot(reply: Message | None, identity: BotIdentity) -> bool:
+def _reply_to_bot(reply: Message | None, bot: BotIdentity) -> bool:
     """判定被引用消息是否本机器人发出"""
-    if reply is None or reply.from_user is None or not identity.user_id:
+    if reply is None or reply.from_user is None or not bot.user_id:
         return False
-    return user_id_of(reply.from_user) == identity.user_id
+    return user_id_of(reply.from_user) == bot.user_id
 
 
 def _entry_of(message: Message, kind: ContentKind, slot: int = 0) -> MediaEntryDTO:
@@ -140,7 +140,7 @@ def _entry_of(message: Message, kind: ContentKind, slot: int = 0) -> MediaEntryD
 def _event_of(
     message: Message,
     platform: PlatformCode,
-    identity: BotIdentity,
+    bot: BotIdentity,
     *,
     text: str,
     command: CommandDTO,
@@ -175,8 +175,8 @@ def _event_of(
         else ContentKind.TEXT,
         reply_sender_id=sender_id(reply) if reply is not None else UserId(""),
         reply_sender_name=display_name(reply) if reply is not None else "",
-        reply_to_bot=_reply_to_bot(reply, identity),
-        is_mention_bot=_mentions_bot(message, identity),
+        reply_to_bot=_reply_to_bot(reply, bot),
+        is_mention_bot=_mentions_bot(message, bot),
         created_at=message.date.timestamp(),
     )
 
@@ -185,7 +185,7 @@ def normalize_update(
     update: Update,
     platform: PlatformCode,
     *,
-    identity: BotIdentity = _UNKNOWN_IDENTITY,
+    bot: BotIdentity = _UNKNOWN_BOT,
 ) -> InboundEventDTO | None:
     """归一一条更新
 
@@ -201,7 +201,7 @@ def normalize_update(
     return _event_of(
         message,
         platform,
-        identity,
+        bot,
         text=message.text or message.caption or "",
         command=_parse_command(message.text or ""),
         media=media,
@@ -212,7 +212,7 @@ def normalize_album(
     messages: Sequence[Message],
     platform: PlatformCode,
     *,
-    identity: BotIdentity = _UNKNOWN_IDENTITY,
+    bot: BotIdentity = _UNKNOWN_BOT,
 ) -> InboundEventDTO | None:
     """并组相册为一条归一事件
 
@@ -232,7 +232,7 @@ def normalize_album(
     return _event_of(
         ordered[0],
         platform,
-        identity,
+        bot,
         text=caption,
         command=CommandDTO(),
         media=media,

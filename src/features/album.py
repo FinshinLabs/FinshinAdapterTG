@@ -21,7 +21,6 @@ UpdateHandler = Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]]
 
 MediaGroupId = NewType("MediaGroupId", str)
 
-# 缓冲键：会话、组标识、发言人
 _AlbumKey = tuple[ChatId, MediaGroupId, UserId]
 
 
@@ -38,7 +37,7 @@ def _key_of(raw: Message) -> _AlbumKey:
 class AlbumBatch:
     """一组攒齐的相册更新
 
-    - 处理函数、事件与附带数据取末条，整组只放一次行
+    - 处理函数、事件与附带数据取末条
     """
 
     items: list[Message]
@@ -51,7 +50,7 @@ class AlbumBatch:
 class _Pending:
     """在途分组
 
-    - 条目逐条并入，收口时整组一次放行
+    - 条目逐条并入
     """
 
     items: list[Message]
@@ -82,7 +81,7 @@ class AlbumCollector:
     ) -> None:
         """收一条相册更新
 
-        - 组内首条挂收口，同批其余条目并进同一束
+        - 每条都挂收口，收口时整组放行
         """
         key = _key_of(raw)
         pending = self._pending.get(key)

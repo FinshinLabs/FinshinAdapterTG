@@ -49,9 +49,9 @@ class NormalizeMiddleware(BaseMiddleware):
         if isinstance(event, Update) and event.message is not None:
             message = event.message
             try:
-                identity = await self._identity()
+                bot = await self._bot_identity()
                 if message.media_group_id is None:
-                    inbound = normalize_update(event, self._platform, identity=identity)
+                    inbound = normalize_update(event, self._platform, bot=bot)
                 else:
                     await self._albums.collect(message, handler, event, data)
                     return None
@@ -67,7 +67,7 @@ class NormalizeMiddleware(BaseMiddleware):
 
         return await handler(event, data)
 
-    async def _identity(self) -> BotIdentity:
+    async def _bot_identity(self) -> BotIdentity:
         """取本机器人标识作点名与引用归属的基准"""
         me = await self._bot.me()
         return BotIdentity(user_id=UserId(str(me.id)), username=me.username or "")
@@ -75,7 +75,7 @@ class NormalizeMiddleware(BaseMiddleware):
     async def _flush_album(self, batch: AlbumBatch) -> None:
         """相册事件归一与放行"""
         inbound = normalize_album(
-            batch.items, self._platform, identity=await self._identity()
+            batch.items, self._platform, bot=await self._bot_identity()
         )
         if inbound is not None:
             batch.data["ctx"] = HandlerContext(

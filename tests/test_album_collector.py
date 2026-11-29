@@ -13,9 +13,9 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from aiogram.types import Chat, Message, PhotoSize, Update, User  # noqa: E402
+from aiogram.types import Chat, Message, PhotoSize, Update, User
 
-from finshin_adapter_tg.features.album import (  # noqa: E402
+from finshin_adapter_tg.features.album import (
     AlbumBatch,
     AlbumCollector,
 )

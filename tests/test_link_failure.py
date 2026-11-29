@@ -9,16 +9,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError  # noqa: E402
-from aiogram.methods import GetMe  # noqa: E402
-from aiohttp import ClientError  # noqa: E402
-from aiohttp_socks import (  # noqa: E402
+from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError
+from aiogram.methods import GetMe
+from aiohttp import ClientError
+from aiohttp_socks import (
     ProxyConnectionError,
     ProxyError,
     ProxyTimeoutError,
 )
 
-from finshin_adapter_tg._session import is_link_failure  # noqa: E402
+from finshin_adapter_tg._session import is_link_failure
 
 
 class TestIsLinkFailure(unittest.TestCase):

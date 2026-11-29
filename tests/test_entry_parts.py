@@ -11,15 +11,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from finshin_adapter_tg import entry  # noqa: E402
-from finshin_adapter_tg._config import SECTIONS  # noqa: E402
-from finshin_sdk.contracts import (  # noqa: E402
+from finshin_adapter_tg import entry
+from finshin_adapter_tg._config import SECTIONS
+from finshin_sdk.contracts import (
     AdapterParts,
     BaseAdapter,
     ProbeContext,
 )
-from finshin_sdk.domain.config import ConfigRef  # noqa: E402
-from finshin_sdk.domain.ids import PlatformCode, SourceCode  # noqa: E402
+from finshin_sdk.domain.config import ConfigRef
+from finshin_sdk.domain.ids import PlatformCode, SourceCode
 
 _PLATFORM = PlatformCode("tg")
 _SOURCE = SourceCode("adapter.tg")
@@ -56,7 +56,7 @@ class TestEntryParts(unittest.TestCase):
                         "url": "http://127.0.0.1:7897",
                     }
                 },
-                identity=_SOURCE,
+                source=_SOURCE,
                 credential="123456:AA-test-token",
                 system_proxy="http://127.0.0.1:7890",
             )
@@ -80,9 +80,9 @@ class TestEntryParts(unittest.TestCase):
         self.assertEqual(credential.item.section, "credential")
         self.assertEqual(credential.item.key, "token")
         self.assertEqual(
-            credential.identity("123456:AA-test-token", _PLATFORM), "tg.123456"
+            credential.instance_code("123456:AA-test-token", _PLATFORM), "tg.123456"
         )
-        self.assertEqual(credential.identity("not-a-token", _PLATFORM), "")
+        self.assertEqual(credential.instance_code("not-a-token", _PLATFORM), "")
 
 
 if __name__ == "__main__":

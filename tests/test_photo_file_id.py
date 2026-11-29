@@ -13,20 +13,20 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from aiogram.exceptions import TelegramAPIError  # noqa: E402
-from aiogram.methods import SendMessage  # noqa: E402
+from aiogram.exceptions import TelegramAPIError
+from aiogram.methods import SendMessage
 
-from finshin_adapter_tg import _media as media_mod  # noqa: E402
-from finshin_adapter_tg._interaction import (  # noqa: E402
+from finshin_adapter_tg import _media as media_mod
+from finshin_adapter_tg._interaction import (
     TelegramInteractionPort,
 )
-from finshin_sdk.domain import ContentKind  # noqa: E402
-from finshin_sdk.domain.ids import (  # noqa: E402
+from finshin_sdk.domain import ContentKind
+from finshin_sdk.domain.ids import (
     ContainerCode,
     PlatformCode,
     UserId,
 )
-from finshin_sdk.dto import OutboundPayloadDTO, PrincipalDTO  # noqa: E402
+from finshin_sdk.dto import OutboundPayloadDTO, PrincipalDTO
 
 _SENT_ID = "PHOTO-ID-1"  # 上传回执里的标识
 _PLATFORM = PlatformCode("tg")

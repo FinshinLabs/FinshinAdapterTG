@@ -37,7 +37,7 @@ class ProxyError(ConnectivityError):
 class ProxySchemeError(ProxyError):
     """代理协议头错误"""
 
-    def __init__(self, scheme: str, proxy: str = "") -> None:
+    def __init__(self, scheme: str, *, proxy: str = "") -> None:
         self.scheme = scheme
         super().__init__(proxy)
 
@@ -86,11 +86,11 @@ async def guard_send(
         return await awaitable
     except TelegramAPIError as exc:
         if reply_ref is not None:
-            raise translate(exc, reply_ref) from None
+            raise _translate(exc, reply_ref) from None
         raise
 
 
-def translate(exc: TelegramAPIError, ref: MessageRefDTO) -> Exception:
+def _translate(exc: TelegramAPIError, ref: MessageRefDTO) -> Exception:
     """翻译平台异常
 
     - 命中删除态标记返回消息不存在
