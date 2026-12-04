@@ -20,6 +20,6 @@ python -m pytest finshin/adapter/tg/tests
 
 ## 声明与规范
 
-- 声明字段、依赖 pin 与版本号单源见 [新增平台适配器](https://github.com/FinshinLabs/FinshinImpact/blob/main/docs/development.md#新增平台适配器)。
+- 声明字段、依赖 pin 与版本号单源见 [新增平台适配器](https://github.com/FinshinLabs/FinshinImpact/blob/main/docs/development-adapter.md#新增平台适配器)。
 - 构建、tag 与 release 附件见 [子仓供件](https://github.com/FinshinLabs/FinshinImpact/blob/main/docs/release-workflow.md#子仓供件)。
 - 写法与检查见 [代码规范](https://github.com/FinshinLabs/FinshinImpact/blob/main/docs/coding-style.md) 与 [规范扫描器](https://github.com/FinshinLabs/FinshinImpact/blob/main/docs/style-checker.md)，本仓不另立一套规范。

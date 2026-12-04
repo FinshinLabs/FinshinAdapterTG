@@ -102,7 +102,7 @@ def _map_request_error(e: Exception, proxy: str) -> ConnectivityError:
     """映射请求期异常"""
     from aiogram.exceptions import TelegramNetworkError, TelegramUnauthorizedError
 
-    # 子类分支必须排在父类前
+    # 分支按具体到宽泛排列，不假定父子继承
     if isinstance(e, TelegramUnauthorizedError):
         return TokenError()
 

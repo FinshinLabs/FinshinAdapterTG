@@ -70,7 +70,7 @@ _VANISHED_MARKS = (
 
 
 def is_vanished(exc: TelegramAPIError) -> bool:
-    """消息已删除错误判定"""
+    """消息已不存在错误判定"""
     text = str(exc).lower()
     return any(mark in text for mark in _VANISHED_MARKS)
 
