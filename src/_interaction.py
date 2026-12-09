@@ -20,7 +20,8 @@ from finshin_sdk.dto import (
 
 from ._errors import guard_send, is_vanished
 from ._fields import build_ref, chat_id_of, reply_id_of
-from ._media import MediaSender, PhotoIdCache
+from ._media import MediaSender
+from .features.photo_cache import PhotoIdCache
 
 if TYPE_CHECKING:
     from aiogram import Bot

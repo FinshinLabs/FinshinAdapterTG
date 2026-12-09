@@ -37,20 +37,7 @@ def _key_of(raw: Message) -> _AlbumKey:
 class AlbumBatch:
     """一组攒齐的相册更新
 
-    - 处理函数、事件与附带数据取末条
-    """
-
-    items: list[Message]
-    handler: UpdateHandler
-    event: TelegramObject
-    data: dict[str, Any]
-
-
-@dataclass(slots=True)
-class _Pending:
-    """在途分组
-
-    - 条目逐条并入
+    - 条目逐条并入，处理函数、事件与附带数据取末条
     """
 
     items: list[Message]
@@ -70,7 +57,7 @@ class AlbumCollector:
         on_flush: Callable[[AlbumBatch], Awaitable[None]],
     ) -> None:
         self._on_flush = on_flush
-        self._pending: dict[_AlbumKey, _Pending] = {}
+        self._pending: dict[_AlbumKey, AlbumBatch] = {}
 
     async def collect(
         self,
@@ -86,7 +73,7 @@ class AlbumCollector:
         key = _key_of(raw)
         pending = self._pending.get(key)
         if pending is None:
-            pending = _Pending(items=[raw], handler=handler, event=event, data=data)
+            pending = AlbumBatch(items=[raw], handler=handler, event=event, data=data)
             self._pending[key] = pending
         else:
             pending.items.append(raw)
@@ -108,15 +95,9 @@ class AlbumCollector:
 
     async def _flush(self, key: _AlbumKey) -> None:
         """放行整组"""
-        pending = self._pending.pop(key, None)
-        if pending is None:
+        batch = self._pending.pop(key, None)
+        if batch is None:
             return
-        batch = AlbumBatch(
-            items=pending.items,
-            handler=pending.handler,
-            event=pending.event,
-            data=pending.data,
-        )
         try:
             await self._on_flush(batch)
         except Exception as e:  # 放行链上的异常已脱离分发器，此处兜住不外溢

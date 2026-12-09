@@ -9,7 +9,7 @@ from finshin_sdk.contracts import (
     EFFECTIVE_PROXY_ITEM,
     AdapterParts,
     BaseAdapter,
-    ProbeSpec,
+    ConnectionPlanSpec,
     SourceConfig,
     SourceDeclaration,
 )
@@ -41,8 +41,8 @@ def parts() -> AdapterParts:
         source=SourceDeclaration(
             title="Telegram",
             sections=SECTIONS,
-            probes=(
-                ProbeSpec(
+            plan_specs=(
+                ConnectionPlanSpec(
                     run=build_connection_plan,
                     covers=(PROXY_MODE_ITEM, PROXY_ITEM),
                 ),

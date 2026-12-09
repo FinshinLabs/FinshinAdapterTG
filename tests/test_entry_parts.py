@@ -19,7 +19,7 @@ from finshin_sdk.contracts import (
     EFFECTIVE_PROXY_ITEM,
     AdapterParts,
     BaseAdapter,
-    ProbeContext,
+    PlanContext,
     SourceConfig,
 )
 from finshin_sdk.domain.config import ConfigRef
@@ -57,7 +57,7 @@ class TestEntryParts(unittest.TestCase):
         self.assertEqual(parts.source.sections, SECTIONS)
         for name in ("title", "sections", "plan_for"):
             self.assertFalse(hasattr(parts, name))
-        probe = parts.source.probes[0]
+        probe = parts.source.plan_specs[0]
         self.assertIsNotNone(probe)
         self.assertEqual(
             probe.covers,
@@ -67,7 +67,7 @@ class TestEntryParts(unittest.TestCase):
             ),
         )
         plan = probe.run(
-            ProbeContext(
+            PlanContext(
                 data={
                     "proxy": {
                         "mode": "auto",

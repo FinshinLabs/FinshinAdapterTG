@@ -26,7 +26,7 @@ from finshin_adapter_tg._errors import (
 )
 from finshin_sdk.contracts import (
     ConnectionPlan,
-    ProbeContext,
+    PlanContext,
     ProbeOutcome,
     ProbeResult,
     RowStatus,
@@ -296,7 +296,7 @@ class TestBuildPlan(unittest.IsolatedAsyncioTestCase):
         from finshin_adapter_tg import _plan
 
         return _plan.build_connection_plan(
-            ProbeContext(
+            PlanContext(
                 data={"proxy": {"mode": mode, "url": cfg}},
                 source=_SOURCE,
                 credential="123:abc",

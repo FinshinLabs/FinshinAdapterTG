@@ -9,12 +9,12 @@ from functools import partial
 
 from finshin_sdk.contracts import (
     ConnectionPlan,
+    PlanContext,
+    PlanRow,
     PlanVerdict,
     ProbeChannel,
-    ProbeContext,
     ProbeOutcome,
     ProbeResult,
-    ProbeRow,
     RowStatus,
 )
 from finshin_sdk.domain.config import (
@@ -36,7 +36,7 @@ _PROBE_BUDGET = 9.0
 _PROBE_BUDGET_DIRECT = 3.0
 
 
-def build_connection_plan(context: ProbeContext) -> ConnectionPlan:
+def build_connection_plan(context: PlanContext) -> ConnectionPlan:
     """按当前配置造一份检查计划"""
     section = context.data.get(PROXY_ITEM.section) or {}
     mode = _mode_of(section)
@@ -45,7 +45,7 @@ def build_connection_plan(context: ProbeContext) -> ConnectionPlan:
     source = context.source
     system = (context.system_proxy or "").strip()
 
-    rows: list[ProbeRow] = []
+    rows: list[PlanRow] = []
     channels: list[ProbeChannel] = []
     if mode == ProxyMode.AUTO:
         rows, channels = _auto_plan(source, configured, system, token)
@@ -83,16 +83,16 @@ def _mode_of(section: Mapping[str, ConfigValue]) -> ProxyMode:
 
 def _auto_plan(
     source: SourceCode, configured: str, system: str, token: str
-) -> tuple[list[ProbeRow], list[ProbeChannel]]:
+) -> tuple[list[PlanRow], list[ProbeChannel]]:
     """自动档的行与通道"""
-    rows: list[ProbeRow] = []
+    rows: list[PlanRow] = []
     channels: list[ProbeChannel] = []
 
     if configured:
         rows.append(_channel_row(source, ProxyMode.CFG, configured, token, channels))
     else:
         rows.append(
-            ProbeRow(
+            PlanRow(
                 row_id=ProxyMode.CFG,
                 title=ConnectionMessage.ROW_CFG,
                 status=RowStatus.FAIL,
@@ -102,7 +102,7 @@ def _auto_plan(
 
     if not system:
         rows.append(
-            ProbeRow(
+            PlanRow(
                 row_id=ProxyMode.SYS,
                 title=ConnectionMessage.ROW_SYS,
                 status=RowStatus.FAIL,
@@ -111,7 +111,7 @@ def _auto_plan(
         )
     elif configured and _same_endpoint(configured, system):
         rows.append(
-            ProbeRow(
+            PlanRow(
                 row_id=ProxyMode.SYS,
                 title=ConnectionMessage.ROW_SYS,
                 status=RowStatus.SKIP,
@@ -127,9 +127,9 @@ def _auto_plan(
 
 def _single_plan(
     source: SourceCode, row_id: ProxyMode, proxy: str, token: str
-) -> tuple[list[ProbeRow], list[ProbeChannel]]:
+) -> tuple[list[PlanRow], list[ProbeChannel]]:
     """造单路档的行与通道，缺地址时只交一行缺席"""
-    rows: list[ProbeRow] = []
+    rows: list[PlanRow] = []
     channels: list[ProbeChannel] = []
     absent = {
         ProxyMode.CFG: ConnectionMessage.MODE_CFG_ABSENT,
@@ -139,7 +139,7 @@ def _single_plan(
         rows.append(_channel_row(source, row_id, proxy, token, channels))
     else:
         rows.append(
-            ProbeRow(
+            PlanRow(
                 row_id=row_id,
                 title=_row_title(row_id),
                 status=RowStatus.FAIL,
@@ -155,7 +155,7 @@ def _channel_row(
     proxy: str,
     token: str,
     channels: list[ProbeChannel],
-) -> ProbeRow:
+) -> PlanRow:
     """造通道行并把该路探测排进计划"""
     budget = _PROBE_BUDGET_DIRECT if not proxy else _PROBE_BUDGET
     channels.append(
@@ -166,7 +166,7 @@ def _channel_row(
             run=partial(run_channel, source, token, proxy, budget),
         )
     )
-    return ProbeRow(row_id=row_id, title=_row_title(row_id))
+    return PlanRow(row_id=row_id, title=_row_title(row_id))
 
 
 def _row_title(row_id: ProxyMode) -> str:
@@ -216,7 +216,7 @@ def _finish(
     mode: ProxyMode,
     configured: str,
     channels: tuple[ProbeChannel, ...],
-    rows: tuple[ProbeRow, ...],
+    rows: tuple[PlanRow, ...],
 ) -> PlanVerdict:
     """按通过通道或最高优先级失败收尾
 
