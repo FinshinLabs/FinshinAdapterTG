@@ -3,25 +3,35 @@
 - 交出配置来源、装配、预热与凭证声明
 """
 
+from pathlib import Path
+
 from finshin_sdk.contracts import (
+    EFFECTIVE_PROXY_ITEM,
     AdapterParts,
     BaseAdapter,
     ProbeSpec,
+    SourceConfig,
     SourceDeclaration,
 )
 from finshin_sdk.domain.ids import PlatformCode
 
 from ._config import PROXY_ITEM, PROXY_MODE_ITEM, SECTIONS
-from ._credential import CREDENTIAL
+from ._credential import CREDENTIAL, TOKEN_ITEM
 from ._plan import build_connection_plan
 from ._probe import preload_engine
 
 
-def _assemble(token: str, proxy: str | None, platform: PlatformCode) -> BaseAdapter:
-    """造出 Telegram 的运行时"""
-    # 起主窗不等引擎库，适配器到函数体内才入场
+def _assemble(
+    view: SourceConfig, platform: PlatformCode, media_dir: Path | None
+) -> BaseAdapter:
+    """造出 Telegram 的运行时
+
+    - 起主窗不等引擎库，适配器到函数体内才入场
+    """
     from ._adapter import TelegramAdapter
 
+    token = view.get(TOKEN_ITEM, str)
+    proxy = view.get(EFFECTIVE_PROXY_ITEM, str) or None
     return TelegramAdapter(token=token, proxy=proxy, platform=platform)
 
 

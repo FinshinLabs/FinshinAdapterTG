@@ -25,7 +25,7 @@ from finshin_sdk.exceptions import (
 )
 
 from ._config import PROXY_ITEM, PROXY_MODE_ITEM
-from ._credential import CREDENTIAL, TOKEN_PATTERN
+from ._credential import TOKEN_ITEM, TOKEN_PATTERN
 from ._errors import (
     DirectTimeoutError,
     ProxyAddressError,
@@ -207,8 +207,8 @@ def _credential_item(identity: SourceCode) -> ConfigPath:
     """拼凭证项的完整身份"""
     return ConfigPath(
         source=identity,
-        section=CREDENTIAL.item.section,
-        key=CREDENTIAL.item.key,
+        section=TOKEN_ITEM.section,
+        key=TOKEN_ITEM.key,
     )
 
 

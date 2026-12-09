@@ -13,6 +13,13 @@
   - `parts()` 只交 `source`、`assemble`、`engine_preload`、`credential` 四件。
   - 检查计划改由来源声明的 `plan_specs` 交出，本仓交一条 `ConnectionPlanSpec`。
   - 连接检查计划改收 `PlanContext`。
+- **装配改吃配置视图**：
+  - `parts().assemble` 改为 `assemble(view, platform, media_dir)`。
+  - token 从视图凭证段读，代理从 `EFFECTIVE_PROXY_ITEM` 读，空串即直连。
+  - 本仓不再写死平台码与 `adapter.` 前缀，`pyproject.toml` 的 `[tool.finshin-adapter]` 平台表撤销。
+- **凭证声明改一组具名格子**：
+  - `CredentialSpec` 改交 `section` 与 `fields`，Bot Token 占一格。
+  - `instance_code` 收「键名→值」表，身份码仍取冒号前的机器人数字 ID。
 - **出站提及下线**：
   - `send_message` 的 `mention` 参数与 `mention_fragment` 删除。
   - 外发文字不再拼 `tg://user` 链接，引用仍走 `reply_ref`。

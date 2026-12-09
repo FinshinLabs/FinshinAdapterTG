@@ -1,28 +1,46 @@
 """入口交出四件的契约
 
 - 装配只交运行时，运行时带清单编译器、中间件挂载点与路由落点
-- 凭证声明带输入框名与身份推导
+- 凭证声明带段名、token 一格与身份推导
 """
 
 import sys
 import unittest
 from dataclasses import fields
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from finshin_adapter_tg import entry
 from finshin_adapter_tg._config import SECTIONS
 from finshin_sdk.contracts import (
+    EFFECTIVE_PROXY_ITEM,
     AdapterParts,
     BaseAdapter,
     ProbeContext,
+    SourceConfig,
 )
 from finshin_sdk.domain.config import ConfigRef
 from finshin_sdk.domain.ids import PlatformCode, SourceCode
 
 _PLATFORM = PlatformCode("tg")
 _SOURCE = SourceCode("adapter.tg")
+_TOKEN = "123456:AA-test-token"
+
+
+def _view(token: str = _TOKEN, proxy: str = "") -> SourceConfig:
+    """按凭证段与生效代理项交值的假视图"""
+
+    def get(item: ConfigRef, _expected: type) -> str:
+        if item.section == "credential":
+            return token
+        if item == EFFECTIVE_PROXY_ITEM:
+            return proxy
+        raise AssertionError(f"没料到的配置项 {item.dotted}")
+
+    return cast(SourceConfig, SimpleNamespace(get=get))
 
 
 class TestEntryParts(unittest.TestCase):
@@ -67,22 +85,26 @@ class TestEntryParts(unittest.TestCase):
         """装配结果带挂载口与编译器"""
         parts = entry.parts()
         self.assertIsInstance(parts, AdapterParts)
-        runtime = parts.assemble("123456:AA-test-token", None, _PLATFORM)
+        runtime = parts.assemble(_view(), _PLATFORM, None)
         self.assertIsInstance(runtime, BaseAdapter)
         self.assertTrue(callable(runtime.router_builder))
         self.assertTrue(callable(runtime.attach_middleware))
         self.assertTrue(hasattr(runtime, "route_sink"))
 
     def test_parts_hands_over_credential(self) -> None:
-        """凭证声明带输入框名与身份推导"""
+        """凭证声明带段名、token 一格与身份推导"""
         credential = entry.parts().credential
-        self.assertEqual(credential.label, "Bot Token")
-        self.assertEqual(credential.item.section, "credential")
-        self.assertEqual(credential.item.key, "token")
+        self.assertEqual(credential.section, "credential")
+        self.assertEqual(len(credential.fields), 1)
+        field = credential.fields[0]
+        self.assertEqual(field.key, "token")
+        self.assertEqual(field.label, "Bot Token")
         self.assertEqual(
-            credential.instance_code("123456:AA-test-token", _PLATFORM), "tg.123456"
+            credential.instance_code({"token": _TOKEN}, _PLATFORM), "tg.123456"
         )
-        self.assertEqual(credential.instance_code("not-a-token", _PLATFORM), "")
+        self.assertEqual(
+            credential.instance_code({"token": "not-a-token"}, _PLATFORM), ""
+        )
 
 
 if __name__ == "__main__":
