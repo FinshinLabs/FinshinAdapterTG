@@ -3,7 +3,14 @@
 [![主仓 FinshinImpact](https://img.shields.io/badge/主仓-FinshinImpact-blue.svg)](https://github.com/FinshinLabs/FinshinImpact)
 [![Aiogram Version](https://img.shields.io/badge/aiogram-3.x-green.svg)](https://docs.aiogram.dev/)
 
-本体与 Telegram 之间的那一层，用 `aiogram 3.x` 长轮询，实现接口包 `finshin-sdk` 的适配器契约，由本体装载。其余依赖见仓根的 `pyproject.toml`。
+本体与 Telegram 之间的那一层，实现接口包 `finshin-sdk` 的适配器契约，由本体装载。依赖与区间见仓根的 `pyproject.toml`。
+
+## 功能与特性
+
+- 用 `aiogram 3.x` 长轮询接入 Telegram，由本体装载。
+- 在「环境维护」的「管理平台组件」里在线安装、更新与切换版本，与本机接口包不兼容的版本不给装，实例在用的平台不给卸。
+- 代理默认自动模式：填了地址优先用它，不通自动尝试系统代理与直连，可强制仅配置代理、仅系统代理或仅直连。
+- 全不通时提示启动代理软件或 TUN，代理地址有问题时确认监听端口与地址。
 
 ## 放在哪儿
 
