@@ -31,7 +31,13 @@ def _assemble(
 
     token = view.get(TOKEN_ITEM, str)
     proxy = view.get(EFFECTIVE_PROXY_ITEM, str) or None
-    return TelegramAdapter(token=token, proxy=proxy, platform=platform)
+    return TelegramAdapter(
+        token=token,
+        proxy=proxy,
+        platform=platform,
+        media_dir=media_dir,
+        data_dir=view.data_dir,
+    )
 
 
 def parts() -> AdapterParts:

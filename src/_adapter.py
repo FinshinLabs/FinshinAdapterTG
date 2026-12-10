@@ -3,6 +3,7 @@
 - 持有平台会话与事件分发器并托管启停
 """
 
+from pathlib import Path
 from typing import Any
 
 from finshin_sdk.contracts import (
@@ -14,6 +15,7 @@ from finshin_sdk.contracts import (
 from finshin_sdk.domain.ids import PlatformCode
 
 from ._interaction import TelegramInteractionPort
+from ._internal.media_marks import MediaMarkStore
 from ._internal.session import SSLUnverifiedSession
 from ._internal.session import is_link_failure as _is_link_failure
 from ._normalize import NormalizeMiddleware
@@ -26,7 +28,13 @@ class TelegramAdapter(BaseAdapter):
     """
 
     def __init__(
-        self, token: str, *, proxy: str | None = None, platform: PlatformCode
+        self,
+        token: str,
+        *,
+        proxy: str | None = None,
+        platform: PlatformCode,
+        media_dir: Path | None = None,
+        data_dir: Path | None = None,
     ) -> None:
         # 起主窗不等引擎库，故重依赖到函数体内才入场
         from aiogram import Bot, Dispatcher
@@ -34,9 +42,15 @@ class TelegramAdapter(BaseAdapter):
         self._platform = platform
         self._bot = Bot(token=token, session=SSLUnverifiedSession(proxy=proxy))
         self._dispatcher = Dispatcher()
-        self._interaction = TelegramInteractionPort(self._bot)
+        mark_store = MediaMarkStore(data_dir) if data_dir is not None else None
+        self._interaction = TelegramInteractionPort(
+            self._bot, media_dir=media_dir, mark_store=mark_store
+        )
         self._normalizer = NormalizeMiddleware(
-            self._interaction, self._bot, self._platform
+            self._interaction,
+            self._bot,
+            self._platform,
+            mark_store=mark_store,
         )
         self._dispatcher.update.outer_middleware(self._normalizer)
 

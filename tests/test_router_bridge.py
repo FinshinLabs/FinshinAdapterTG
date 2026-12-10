@@ -60,6 +60,9 @@ class _SilentInteraction(InteractionPort):
     async def probe_existence(self, target: Any) -> bool:
         return False
 
+    async def fetch_media(self, ref: Any) -> tuple[str, ...]:
+        return ()
+
 
 def _route(sink: list[str], name: str, head: str) -> MessageRoute:
     """拼一条只认指定命令名的路由

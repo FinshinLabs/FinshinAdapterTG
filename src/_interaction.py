@@ -2,9 +2,11 @@
 
 - 统一文字外发与存在性探测
 - 媒体外发按内容种类交出去，本端口只管分派
+- 媒体取回按缓存路径交出，下载与缓存归支撑件
 """
 
 import asyncio
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from aiogram.exceptions import TelegramAPIError
@@ -21,6 +23,8 @@ from finshin_sdk.dto import (
 from ._internal.errors import guard_send, is_vanished
 from ._internal.fields import build_ref, chat_id_of, reply_id_of
 from ._internal.media import MediaSender, PhotoIdCache
+from ._internal.media_fetch import MediaFetcher
+from ._internal.media_marks import MediaMarkStore
 
 if TYPE_CHECKING:
     from aiogram import Bot
@@ -41,9 +45,18 @@ def _split_chunks(text: str) -> list[str]:
 class TelegramInteractionPort(InteractionPort):
     """Telegram 交互端口"""
 
-    def __init__(self, bot: "Bot") -> None:
+    def __init__(
+        self,
+        bot: "Bot",
+        *,
+        media_dir: Path | None = None,
+        mark_store: MediaMarkStore | None = None,
+    ) -> None:
         self._bot = bot
         self._media = MediaSender(bot, PhotoIdCache())
+        self._fetcher = (
+            MediaFetcher(bot, media_dir, mark_store) if mark_store is not None else None
+        )
 
     async def send_message(
         self,
@@ -66,7 +79,7 @@ class TelegramInteractionPort(InteractionPort):
     async def probe_existence(self, target: MessageRefDTO) -> bool:
         """探测消息是否仍存在
 
-        - 靠改写文本报出的错误串区分已删除与无权编辑
+        - 靠改写文本报出的错误串区分消息消失与无权编辑
         - 禁止用于探测 bot 自己发的消息，文本会被真改成占位串
         """
         try:
@@ -79,6 +92,15 @@ class TelegramInteractionPort(InteractionPort):
         except TelegramAPIError as exc:
             return not is_vanished(exc)
         return True
+
+    async def fetch_media(self, ref: MessageRefDTO) -> tuple[str, ...]:
+        """取这条消息全部媒体的本地缓存路径
+
+        - 没有取图侧时回空元组
+        """
+        if self._fetcher is None:
+            return ()
+        return await self._fetcher.fetch(ref)
 
     async def _send_text(
         self,

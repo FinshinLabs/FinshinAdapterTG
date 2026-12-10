@@ -5,6 +5,7 @@
 """
 
 import sys
+import tempfile
 import unittest
 from dataclasses import fields
 from pathlib import Path
@@ -30,7 +31,9 @@ _SOURCE = SourceCode("adapter.tg")
 _TOKEN = "123456:AA-test-token"
 
 
-def _view(token: str = _TOKEN, proxy: str = "") -> SourceConfig:
+def _view(
+    token: str = _TOKEN, proxy: str = "", data_dir: Path | None = None
+) -> SourceConfig:
     """按凭证段与生效代理项交值的假视图"""
 
     def get(item: ConfigRef, _expected: type) -> str:
@@ -40,7 +43,7 @@ def _view(token: str = _TOKEN, proxy: str = "") -> SourceConfig:
             return proxy
         raise AssertionError(f"没料到的配置项 {item.dotted}")
 
-    return cast(SourceConfig, SimpleNamespace(get=get))
+    return cast(SourceConfig, SimpleNamespace(get=get, data_dir=data_dir))
 
 
 class TestEntryParts(unittest.TestCase):
@@ -83,9 +86,11 @@ class TestEntryParts(unittest.TestCase):
 
     def test_parts_hands_over_runtime_only(self) -> None:
         """装配结果带挂载口与编译器"""
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
         parts = entry.parts()
         self.assertIsInstance(parts, AdapterParts)
-        runtime = parts.assemble(_view(), _PLATFORM, None)
+        runtime = parts.assemble(_view(data_dir=Path(holder.name)), _PLATFORM, None)
         self.assertIsInstance(runtime, BaseAdapter)
         self.assertTrue(callable(runtime.router_builder))
         self.assertTrue(callable(runtime.attach_middleware))

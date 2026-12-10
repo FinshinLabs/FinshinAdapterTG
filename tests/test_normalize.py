@@ -6,7 +6,9 @@
 
 import asyncio
 import sys
+import tempfile
 import unittest
+from dataclasses import fields
 from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
@@ -39,10 +41,12 @@ from finshin_adapter_tg._event import (
     normalize_update,
 )
 from finshin_adapter_tg._internal.album import AlbumCollector
+from finshin_adapter_tg._internal.media_marks import MediaMarkStore
 from finshin_adapter_tg._normalize import NormalizeMiddleware
 from finshin_sdk.contracts import InteractionPort
 from finshin_sdk.domain import ChatScope, ContentKind
 from finshin_sdk.domain.ids import PlatformCode, UserId
+from finshin_sdk.dto import MediaEntryDTO
 
 _PLATFORM = PlatformCode("tg")
 
@@ -86,6 +90,9 @@ class _SilentInteraction(InteractionPort):
 
     async def probe_existence(self, target: Any) -> bool:
         return False
+
+    async def fetch_media(self, ref: Any) -> tuple[str, ...]:
+        return ()
 
 
 def _update(chat: Chat = _GROUP, **fields: Any) -> Update:
@@ -145,8 +152,12 @@ class TestScopeAndContent(unittest.TestCase):
         big = PhotoSize(file_id="big", file_unique_id="u", width=800, height=600)
         event = _event(_update(photo=[photo, big], caption="附言"))
         self.assertEqual(event.content.text, "附言")
-        self.assertEqual([m.kind for m in event.content.media], [ContentKind.PHOTO])
-        self.assertEqual(event.content.media[0].file_id, "big")
+        entry = event.content.media[0]
+        self.assertEqual(entry.kind, ContentKind.PHOTO)
+        self.assertEqual(entry.message_id, "7")
+        self.assertEqual(entry.caption, "附言")
+        self.assertEqual(entry.local_path, "")
+        self.assertEqual(entry.size_bytes, 0)
 
     def test_document_caption_keeps_text_only(self) -> None:
         """正文只交附文原文，种类在媒体条目里"""
@@ -154,11 +165,11 @@ class TestScopeAndContent(unittest.TestCase):
         event = _event(_update(document=document, caption="说明书"))
         self.assertEqual(event.content.text, "说明书")
         self.assertEqual([m.kind for m in event.content.media], [ContentKind.DOCUMENT])
-        self.assertEqual(event.content.media[0].file_id, "d")
+        self.assertEqual(event.content.media[0].message_id, "7")
 
-    def test_media_carries_remote_file_id(self) -> None:
-        """各媒体种类交自身标识，语音与音频同走音频类"""
-        cases: tuple[tuple[dict[str, Any], str], ...] = (
+    def test_media_kind_mapping(self) -> None:
+        """各媒体种类按内容类型归一，条目只带种类、消息 id 与附文"""
+        cases: tuple[tuple[dict[str, Any], ContentKind], ...] = (
             (
                 {
                     "video": Video(
@@ -169,15 +180,15 @@ class TestScopeAndContent(unittest.TestCase):
                         duration=1,
                     )
                 },
-                "v",
+                ContentKind.VIDEO,
             ),
             (
                 {"audio": Audio(file_id="a", file_unique_id="au", duration=1)},
-                "a",
+                ContentKind.AUDIO,
             ),
             (
                 {"voice": Voice(file_id="voice", file_unique_id="voiceu", duration=1)},
-                "voice",
+                ContentKind.AUDIO,
             ),
             (
                 {
@@ -189,16 +200,20 @@ class TestScopeAndContent(unittest.TestCase):
                         duration=1,
                     )
                 },
-                "anim",
+                ContentKind.ANIMATION,
             ),
         )
-        for fields, expected in cases:
-            with self.subTest(file_id=expected):
-                event = _event(_update(**fields))
-                self.assertEqual(event.content.media[0].file_id, expected)
+        for media_fields, expected in cases:
+            with self.subTest(kind=expected):
+                event = _event(_update(**media_fields))
+                entry = event.content.media[0]
+                self.assertEqual(entry.kind, expected)
+                self.assertEqual(entry.message_id, "7")
+                self.assertEqual(entry.local_path, "")
+                self.assertEqual(entry.size_bytes, 0)
 
-    def test_media_without_file_id_is_empty(self) -> None:
-        """平台没给照片档时交空串"""
+    def test_entry_carries_five_fields_only(self) -> None:
+        """条目字段为种类、缓存路径、字节数、消息 id 与附文"""
         message = Message(
             message_id=7,
             date=datetime(2026, 10, 16, 12, 0),
@@ -207,7 +222,15 @@ class TestScopeAndContent(unittest.TestCase):
             photo=[],
         )
         entry = _entry_of(message, ContentKind.PHOTO)
-        self.assertEqual(entry.file_id, "")
+        self.assertEqual(
+            [field.name for field in fields(MediaEntryDTO)],
+            ["kind", "local_path", "size_bytes", "message_id", "caption"],
+        )
+        self.assertEqual(entry.kind, ContentKind.PHOTO)
+        self.assertEqual(entry.local_path, "")
+        self.assertEqual(entry.size_bytes, 0)
+        self.assertEqual(entry.message_id, "7")
+        self.assertEqual(entry.caption, "")
 
     def test_media_without_caption_has_no_text(self) -> None:
         """没附文的纯图归一后仍是没正文"""
@@ -424,6 +447,37 @@ class TestReply(unittest.TestCase):
         event = _event(_update(text="你好"))
         self.assertIsNone(event.reply_ref)
         self.assertEqual(event.reply_text, "")
+        self.assertEqual(event.reply_media, ())
+
+    def test_reply_with_media_carries_entry(self) -> None:
+        """被引带媒体时 reply_media 给一条，取被引那条的 id 与附文"""
+        photo = PhotoSize(file_id="p", file_unique_id="u", width=1, height=1)
+        quoted = Message(
+            message_id=4,
+            date=datetime(2026, 10, 16, 11, 0),
+            chat=_GROUP,
+            from_user=_USER,
+            photo=[photo],
+            caption="图说",
+        )
+        event = _event(_update(text="?", reply_to_message=quoted))
+        self.assertEqual(len(event.reply_media), 1)
+        entry = event.reply_media[0]
+        self.assertEqual(entry.kind, ContentKind.PHOTO)
+        self.assertEqual(entry.message_id, "4")
+        self.assertEqual(entry.caption, "图说")
+        self.assertEqual(entry.local_path, "")
+
+    def test_reply_text_has_no_media(self) -> None:
+        quoted = Message(
+            message_id=3,
+            date=datetime(2026, 10, 16, 11, 0),
+            chat=_GROUP,
+            from_user=_USER,
+            text="纯文字",
+        )
+        event = _event(_update(text="?", reply_to_message=quoted))
+        self.assertEqual(event.reply_media, ())
 
 
 class TestAnonymousSender(unittest.TestCase):
@@ -504,15 +558,15 @@ class TestAlbumMerge(unittest.TestCase):
         self.assertEqual(event.display_name, "三 张")
 
     def test_every_item_keeps_id_and_caption(self) -> None:
-        """逐张留消息 id 与自带附文，缺附文填空串"""
+        """逐张留消息 id 与自带附文，缺附文填空串，顺序按消息 id"""
         event = normalize_album(
             [_album_message(10, "图集"), _album_message(11)], _PLATFORM
         )
         assert event is not None
         media = event.content.media
-        self.assertEqual([m.slot for m in media], [0, 1])
         self.assertEqual([m.message_id for m in media], ["10", "11"])
         self.assertEqual([m.caption for m in media], ["图集", ""])
+        self.assertEqual([m.local_path for m in media], ["", ""])
         self.assertEqual(
             [m.kind for m in media], [ContentKind.PHOTO, ContentKind.PHOTO]
         )
@@ -580,6 +634,86 @@ class TestAlbumMiddleware(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(self.events, [])
         self.assertEqual(self.seen, {})
+
+
+class TestMediaMarkRecording(unittest.IsolatedAsyncioTestCase):
+    """入站记媒标"""
+
+    def _store(self) -> MediaMarkStore:
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        return MediaMarkStore(Path(holder.name))
+
+    async def _run(self, store: MediaMarkStore, update: Update) -> None:
+        """带媒标库走一遍中间件"""
+
+        async def _next(evt: Any, data: dict[str, Any]) -> str:
+            return "passed"
+
+        middleware = NormalizeMiddleware(
+            _SilentInteraction(),
+            bot=cast(Bot, _FakeBot()),
+            platform=_PLATFORM,
+            mark_store=store,
+        )
+        self.assertEqual(await middleware(_next, update, {}), "passed")
+
+    async def test_own_media_mark_recorded(self) -> None:
+        """本条媒体按位置记下句柄"""
+        store = self._store()
+        photo = PhotoSize(file_id="ownfile", file_unique_id="u", width=1, height=1)
+        await self._run(store, _update(photo=[photo]))
+        rows = store.lookup("g100123", "7")
+        self.assertEqual([(r.position, r.mark) for r in rows], [(0, "ownfile")])
+
+    async def test_reply_media_mark_recorded(self) -> None:
+        """被引媒体记在被引那条的消息 id 第 0 位"""
+        store = self._store()
+        photo = PhotoSize(file_id="replyfile", file_unique_id="u", width=1, height=1)
+        quoted = Message(
+            message_id=3,
+            date=datetime(2026, 10, 16, 11, 0),
+            chat=_GROUP,
+            from_user=_USER,
+            photo=[photo],
+            caption="被引图",
+        )
+        await self._run(store, _update(text="看这个", reply_to_message=quoted))
+        rows = store.lookup("g100123", "3")
+        self.assertEqual([(r.position, r.mark) for r in rows], [(0, "replyfile")])
+
+    async def test_text_message_records_nothing(self) -> None:
+        """纯文字不记任何媒标"""
+        store = self._store()
+        await self._run(store, _update(text="你好"))
+        self.assertEqual(store.lookup("g100123", "7"), ())
+
+    async def test_album_marks_recorded_under_anchor(self) -> None:
+        """相册整组按消息 id 排序，记在锚点消息 id 下"""
+        store = self._store()
+
+        async def _next(evt: Any, data: dict[str, Any]) -> str:
+            return "passed"
+
+        middleware = NormalizeMiddleware(
+            _SilentInteraction(),
+            bot=cast(Bot, _FakeBot()),
+            platform=_PLATFORM,
+            mark_store=store,
+        )
+        middleware._albums = AlbumCollector(middleware._flush_album)
+        later = PhotoSize(file_id="p12", file_unique_id="u12", width=1, height=1)
+        earlier = PhotoSize(file_id="p10", file_unique_id="u10", width=1, height=1)
+        await middleware(
+            _next, _update(message_id=12, media_group_id="g1", photo=[later]), {}
+        )
+        await middleware(
+            _next, _update(message_id=10, media_group_id="g1", photo=[earlier]), {}
+        )
+        await _dispatch_pass()
+
+        rows = store.lookup("g100123", "10")
+        self.assertEqual([(r.position, r.mark) for r in rows], [(0, "p10"), (1, "p12")])
 
 
 if __name__ == "__main__":

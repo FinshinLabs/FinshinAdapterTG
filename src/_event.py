@@ -26,7 +26,6 @@ from finshin_sdk.dto import (
 from ._internal.fields import (
     build_ref,
     display_name,
-    file_id_of,
     kind_of,
     reply_text_of,
     scope_of,
@@ -111,18 +110,31 @@ def _reply_to_bot(reply: Message | None, bot: BotIdentity) -> bool:
     return user_id_of(reply.from_user) == bot.user_id
 
 
-def _entry_of(message: Message, kind: ContentKind, slot: int = 0) -> MediaEntryDTO:
+def _entry_of(message: Message, kind: ContentKind) -> MediaEntryDTO:
     """构造一张媒体的索引条目
 
-    - 媒体不下载，条目报种类、远端标识、消息 id 与该张附文
+    - 媒体不下载，条目报种类、消息 id 与该张附文
+    - 位置由条目在元组里的次序表达
     """
     return MediaEntryDTO(
         kind=kind,
-        file_id=file_id_of(message, kind),
-        slot=slot,
         message_id=MessageId(str(message.message_id)),
         caption=message.caption or "",
     )
+
+
+def _reply_media_of(reply: Message | None) -> tuple[MediaEntryDTO, ...]:
+    """取被引用消息的媒体条目
+
+    - 被引是纯文字或没有引用时给空元组
+    - 被引带媒体时给一条，消息 id 取被引那条
+    """
+    if reply is None:
+        return ()
+    kind = kind_of(reply.content_type)
+    if kind == ContentKind.TEXT:
+        return ()
+    return (_entry_of(reply, kind),)
 
 
 def _event_of(
@@ -164,6 +176,7 @@ def _event_of(
         reply_sender_id=sender_id(reply) if reply is not None else UserId(""),
         reply_sender_name=display_name(reply) if reply is not None else "",
         reply_to_bot=_reply_to_bot(reply, bot),
+        reply_media=_reply_media_of(reply),
         is_mention_bot=_mentions_bot(message, bot),
     )
 
@@ -210,10 +223,7 @@ def normalize_album(
         return None
 
     ordered = sorted(messages, key=lambda item: item.message_id)
-    media = tuple(
-        _entry_of(item, kind_of(item.content_type), slot=index)
-        for index, item in enumerate(ordered)
-    )
+    media = tuple(_entry_of(item, kind_of(item.content_type)) for item in ordered)
     caption = next((item.caption or "" for item in ordered if item.caption), "")
 
     return _event_of(

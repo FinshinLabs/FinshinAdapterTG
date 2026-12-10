@@ -3,9 +3,13 @@
 - 覆盖容器段反推、分段阈值、发送分派、错误翻译与存在性探测
 """
 
+import hashlib
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -17,7 +21,9 @@ from finshin_adapter_tg._interaction import (
     TelegramInteractionPort,
     _split_chunks,
 )
+from finshin_adapter_tg._internal import media_fetch as media_fetch_mod
 from finshin_adapter_tg._internal.fields import chat_id_of
+from finshin_adapter_tg._internal.media_marks import MediaMarkStore
 from finshin_sdk.domain import ContentKind
 from finshin_sdk.domain.ids import (
     ContainerCode,
@@ -382,6 +388,120 @@ class TestProbeExistence(unittest.IsolatedAsyncioTestCase):
         _, kwargs = bot.calls[0]
         self.assertEqual(kwargs["chat_id"], -100123)
         self.assertEqual(kwargs["message_id"], 8)
+
+
+class _FetchBot:
+    """按句柄回字节的假 bot
+
+    - get_file 交出句柄当下载路径，download_file 把对应字节写进目标
+    - broken 里的句柄取文件时报错
+    """
+
+    def __init__(
+        self, payloads: dict[str, bytes], broken: set[str] | None = None
+    ) -> None:
+        self.payloads = payloads
+        self.broken = broken or set()
+        self.get_file_calls: list[str] = []
+
+    async def get_file(self, file_id: str) -> Any:
+        self.get_file_calls.append(file_id)
+        if file_id in self.broken:
+            raise _api_error("Bad Request: invalid file_id")
+        return SimpleNamespace(file_path=file_id)
+
+    async def download_file(self, file_path: str, destination: Any) -> None:
+        destination.write(self.payloads[file_path])
+
+
+class TestFetchMedia(unittest.IsolatedAsyncioTestCase):
+    """取图"""
+
+    def setUp(self) -> None:
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.dir = Path(holder.name)
+        self.media_dir = self.dir / "media"
+        self.store = MediaMarkStore(self.dir)
+        note = patch.object(media_fetch_mod._logger, "debug")
+        note.start()
+        self.addCleanup(note.stop)
+
+    def _port(self, bot: _FetchBot) -> TelegramInteractionPort:
+        return TelegramInteractionPort(
+            bot,
+            media_dir=self.media_dir,
+            mark_store=self.store,  # type: ignore[arg-type]
+        )
+
+    async def test_existing_path_skips_platform(self) -> None:
+        """缓存文件还在就直接回它，不问平台"""
+        file = self.dir / "cached.png"
+        file.write_bytes(b"data")
+        self.store.record("u456", "7", 0, "mark-a")
+        self.store.remember("u456", "7", 0, str(file))
+        bot = _FetchBot({})
+        paths = await self._port(bot).fetch_media(_ref("u456", "7"))
+        self.assertEqual(paths, (str(file),))
+        self.assertEqual(bot.get_file_calls, [])
+
+    async def test_missing_file_redownloads(self) -> None:
+        """缓存文件没了按句柄重新下，缓存名取摘要前十六位且内容正确"""
+        payload = b"image-bytes-123"
+        self.store.record("u456", "7", 0, "mark-a")
+        self.store.remember("u456", "7", 0, str(self.dir / "gone.png"))
+        bot = _FetchBot({"mark-a": payload})
+        paths = await self._port(bot).fetch_media(_ref("u456", "7"))
+        self.assertEqual(bot.get_file_calls, ["mark-a"])
+        path = Path(paths[0])
+        self.assertTrue(path.exists())
+        self.assertEqual(path.read_bytes(), payload)
+        self.assertEqual(path.name, hashlib.sha256(payload).hexdigest()[:16])
+        self.assertEqual(self.store.lookup("u456", "7")[0].local_path, paths[0])
+
+    async def test_single_failure_returns_empty(self) -> None:
+        """单张取不回在该位给空串，其余照常取"""
+        payload = b"ok"
+        self.store.record("u456", "7", 0, "bad")
+        self.store.record("u456", "7", 1, "good")
+        bot = _FetchBot({"good": payload}, broken={"bad"})
+        paths = await self._port(bot).fetch_media(_ref("u456", "7"))
+        self.assertEqual(len(paths), 2)
+        self.assertEqual(paths[0], "")
+        self.assertTrue(paths[1])
+        self.assertTrue(Path(paths[1]).exists())
+
+    async def test_empty_mark_returns_empty(self) -> None:
+        """句柄为空时该位给空串，不问平台"""
+        self.store.record("u456", "7", 0, "")
+        bot = _FetchBot({})
+        paths = await self._port(bot).fetch_media(_ref("u456", "7"))
+        self.assertEqual(paths, ("",))
+        self.assertEqual(bot.get_file_calls, [])
+
+    async def test_no_marks_returns_empty_tuple(self) -> None:
+        """整条消息没有媒标即回空元组"""
+        bot = _FetchBot({})
+        self.assertEqual(await self._port(bot).fetch_media(_ref("u456", "9")), ())
+
+    async def test_none_media_dir_returns_empty_strings(self) -> None:
+        """没有缓存目录时有媒标的位置全回空串"""
+        self.store.record("u456", "7", 0, "mark-a")
+        bot = _FetchBot({"mark-a": b"x"})
+        port = TelegramInteractionPort(
+            bot,
+            media_dir=None,
+            mark_store=self.store,  # type: ignore[arg-type]
+        )
+        paths = await port.fetch_media(_ref("u456", "7"))
+        self.assertEqual(paths, ("",))
+        self.assertEqual(bot.get_file_calls, [])
+
+    async def test_no_mark_store_returns_empty(self) -> None:
+        """没有取图侧即回空元组"""
+        bot = _FetchBot({})
+        port = TelegramInteractionPort(bot)  # type: ignore[arg-type]
+        self.assertEqual(await port.fetch_media(_ref("u456", "7")), ())
 
 
 if __name__ == "__main__":
