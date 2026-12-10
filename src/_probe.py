@@ -14,6 +14,7 @@ from typing import Any
 import aiohttp_socks
 from aiohttp import ClientOSError
 
+from finshin_sdk import BaseLogger
 from finshin_sdk.contracts import ProbeResult
 from finshin_sdk.domain.config import ConfigPath
 from finshin_sdk.domain.ids import SourceCode
@@ -24,9 +25,13 @@ from finshin_sdk.exceptions import (
     ServerUnreachableError,
 )
 
-from ._config import PROXY_ITEM, PROXY_MODE_ITEM
-from ._credential import TOKEN_ITEM, TOKEN_PATTERN
-from ._errors import (
+from ._config import (
+    PROXY_ITEM,
+    PROXY_MODE_ITEM,
+    TOKEN_ITEM,
+    TOKEN_PATTERN,
+)
+from ._internal.errors import (
     DirectTimeoutError,
     ProxyAddressError,
     ProxyConnectionRefusedError,
@@ -37,8 +42,9 @@ from ._errors import (
     TokenError,
     TokenFormatError,
 )
-from ._log import note
-from ._messages import ConnectionMessage
+from ._internal.messages import ConnectionMessage
+
+_logger = BaseLogger("Adapter")
 
 # 异常到文案的映射，沿继承链取最近的一条
 _TEXTS: dict[type, str] = {
@@ -128,7 +134,7 @@ async def _probe_proxy(proxy: str) -> None:
 
     - 构造期异常映射为业务异常
     """
-    from ._session import SSLUnverifiedSession
+    from ._internal.session import SSLUnverifiedSession
 
     try:
         SSLUnverifiedSession(proxy=proxy)
@@ -143,7 +149,7 @@ async def _get_me(token: str, proxy: str) -> None:
     """
     from aiogram import Bot
 
-    from ._session import SSLUnverifiedSession
+    from ._internal.session import SSLUnverifiedSession
 
     bot: Bot | None = None
     try:
@@ -180,7 +186,7 @@ def preload_engine() -> None:
     # aiogram 经 PEP 562 懒加载，首触约 5 秒同步导入会饿死 wait_for 与界面倒计时
     from aiogram import Bot as _Bot  # noqa: F401
 
-    from ._session import SSLUnverifiedSession as _Session  # noqa: F401
+    from ._internal.session import SSLUnverifiedSession as _Session  # noqa: F401
 
 
 def proxy_item(identity: SourceCode) -> ConfigPath:
@@ -273,7 +279,9 @@ async def run_channel(
         if not proxy
         else ConnectionMessage.VIA_PROXY.format(proxy=proxy)
     )
-    note(ConnectionMessage.COST.format(via=via, cost=time.monotonic() - started))
+    _logger.debug(
+        ConnectionMessage.COST.format(via=via, cost=time.monotonic() - started)
+    )
     if not errors:
         return ProbeResult(accepted=True, effective=proxy)
     texts = {key: _describe(value) for key, value in errors.items()}

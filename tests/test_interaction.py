@@ -13,11 +13,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from aiogram.exceptions import TelegramAPIError
 from aiogram.methods import SendMessage
 
-from finshin_adapter_tg._fields import chat_id_of
 from finshin_adapter_tg._interaction import (
     TelegramInteractionPort,
     _split_chunks,
 )
+from finshin_adapter_tg._internal.fields import chat_id_of
 from finshin_sdk.domain import ContentKind
 from finshin_sdk.domain.ids import (
     ContainerCode,

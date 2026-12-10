@@ -28,7 +28,7 @@ from ._config import (
     PROXY_MODE_ITEM,
     ProxyMode,
 )
-from ._messages import ConnectionMessage
+from ._internal.messages import ConnectionMessage
 from ._probe import mode_item, proxy_item, run_channel
 
 # 通道探测预算（秒），与探针共用同一份

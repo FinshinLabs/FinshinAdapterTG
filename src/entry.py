@@ -15,8 +15,7 @@ from finshin_sdk.contracts import (
 )
 from finshin_sdk.domain.ids import PlatformCode
 
-from ._config import PROXY_ITEM, PROXY_MODE_ITEM, SECTIONS
-from ._credential import CREDENTIAL, TOKEN_ITEM
+from ._config import CREDENTIAL, PROXY_ITEM, PROXY_MODE_ITEM, SECTIONS, TOKEN_ITEM
 from ._plan import build_connection_plan
 from ._probe import preload_engine
 

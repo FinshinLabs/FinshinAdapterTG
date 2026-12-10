@@ -17,7 +17,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from finshin_adapter_tg import _probe as probe_mod
-from finshin_adapter_tg._errors import (
+from finshin_adapter_tg._internal.errors import (
     ProxyAddressError,
     ProxyConnectionRefusedError,
     ProxySchemeError,
@@ -225,7 +225,7 @@ class TestRunChannel(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(probe_mod, "_check_config", record),
             patch.object(probe_mod, "preload_engine"),
-            patch.object(probe_mod, "note"),
+            patch.object(probe_mod._logger, "debug"),
         ):
             await probe_mod.run_channel(_SOURCE, "123:abc", "", 5)
 
@@ -250,7 +250,7 @@ class TestRunChannel(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(probe_mod, "_check_config", fake),
             patch.object(probe_mod, "preload_engine"),
-            patch.object(probe_mod, "note"),
+            patch.object(probe_mod._logger, "debug"),
         ):
             return await probe_mod.run_channel(_SOURCE, "123:abc", proxy, budget)
 

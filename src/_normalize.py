@@ -9,6 +9,7 @@ from typing import Any
 from aiogram import BaseMiddleware, Bot
 from aiogram.types import TelegramObject, Update
 
+from finshin_sdk import BaseLogger
 from finshin_sdk.contracts import (
     HandlerContext,
     InteractionPort,
@@ -16,8 +17,9 @@ from finshin_sdk.contracts import (
 from finshin_sdk.domain.ids import PlatformCode, UserId
 
 from ._event import BotIdentity, normalize_album, normalize_update
-from ._log import fail
-from .features.album import AlbumBatch, AlbumCollector, UpdateHandler
+from ._internal.album import AlbumBatch, AlbumCollector, UpdateHandler
+
+_logger = BaseLogger("Adapter")
 
 
 class NormalizeMiddleware(BaseMiddleware):
@@ -57,7 +59,7 @@ class NormalizeMiddleware(BaseMiddleware):
                     return None
             except Exception as e:
                 # 单条畸形更新只记日志，不能中断事件流
-                fail("事件归一失败", e)
+                _logger.error("事件归一失败", e)
                 inbound = None
             if inbound is not None:
                 data["ctx"] = HandlerContext(

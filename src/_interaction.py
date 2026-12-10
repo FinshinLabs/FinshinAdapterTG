@@ -18,10 +18,9 @@ from finshin_sdk.dto import (
     PrincipalDTO,
 )
 
-from ._errors import guard_send, is_vanished
-from ._fields import build_ref, chat_id_of, reply_id_of
-from ._media import MediaSender
-from .features.photo_cache import PhotoIdCache
+from ._internal.errors import guard_send, is_vanished
+from ._internal.fields import build_ref, chat_id_of, reply_id_of
+from ._internal.media import MediaSender, PhotoIdCache
 
 if TYPE_CHECKING:
     from aiogram import Bot

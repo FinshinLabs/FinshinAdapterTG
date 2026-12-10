@@ -38,8 +38,8 @@ from finshin_adapter_tg._event import (
     normalize_album,
     normalize_update,
 )
+from finshin_adapter_tg._internal.album import AlbumCollector
 from finshin_adapter_tg._normalize import NormalizeMiddleware
-from finshin_adapter_tg.features.album import AlbumCollector
 from finshin_sdk.contracts import InteractionPort
 from finshin_sdk.domain import ChatScope, ContentKind
 from finshin_sdk.domain.ids import PlatformCode, UserId
@@ -475,7 +475,7 @@ class TestNormalizeMiddleware(unittest.IsolatedAsyncioTestCase):
 
     async def test_normalize_error_still_passes_through(self) -> None:
         with (
-            patch.object(normalize_mod, "fail"),
+            patch.object(normalize_mod._logger, "error"),
             patch.object(
                 normalize_mod, "normalize_update", side_effect=RuntimeError("boom")
             ),

@@ -18,7 +18,7 @@ from aiohttp_socks import (
     ProxyTimeoutError,
 )
 
-from finshin_adapter_tg._session import is_link_failure
+from finshin_adapter_tg._internal.session import is_link_failure
 
 
 class TestIsLinkFailure(unittest.TestCase):

@@ -16,10 +16,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from aiogram.exceptions import TelegramAPIError
 from aiogram.methods import SendMessage
 
-from finshin_adapter_tg import _media as media_mod
 from finshin_adapter_tg._interaction import (
     TelegramInteractionPort,
 )
+from finshin_adapter_tg._internal import media as media_mod
 from finshin_sdk.domain import ContentKind
 from finshin_sdk.domain.ids import (
     ContainerCode,
@@ -77,7 +77,7 @@ class _PhotoCase(unittest.IsolatedAsyncioTestCase):
         self.path.write_bytes(b"png-bytes")
         self.bot = _FakeBot()
         self.lines: list[str] = []
-        note = patch.object(media_mod, "note", side_effect=self.lines.append)
+        note = patch.object(media_mod._logger, "debug", side_effect=self.lines.append)
         note.start()
         self.addCleanup(note.stop)
         self.port = TelegramInteractionPort(self.bot)  # type: ignore[arg-type]

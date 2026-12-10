@@ -23,9 +23,10 @@ from finshin_sdk.dto import (
     PrincipalDTO,
 )
 
-from ._fields import (
+from ._internal.fields import (
     build_ref,
     display_name,
+    file_id_of,
     kind_of,
     reply_text_of,
     scope_of,
@@ -115,22 +116,9 @@ def _entry_of(message: Message, kind: ContentKind, slot: int = 0) -> MediaEntryD
 
     - 媒体不下载，条目报种类、远端标识、消息 id 与该张附文
     """
-    file_id = ""
-    match kind:
-        case ContentKind.PHOTO:
-            file_id = message.photo[-1].file_id if message.photo else ""
-        case ContentKind.DOCUMENT:
-            file_id = message.document.file_id if message.document else ""
-        case ContentKind.VIDEO:
-            file_id = message.video.file_id if message.video else ""
-        case ContentKind.ANIMATION:
-            file_id = message.animation.file_id if message.animation else ""
-        case ContentKind.AUDIO:
-            audio = message.audio or message.voice
-            file_id = audio.file_id if audio else ""
     return MediaEntryDTO(
         kind=kind,
-        file_id=file_id,
+        file_id=file_id_of(message, kind),
         slot=slot,
         message_id=MessageId(str(message.message_id)),
         caption=message.caption or "",
@@ -177,7 +165,6 @@ def _event_of(
         reply_sender_name=display_name(reply) if reply is not None else "",
         reply_to_bot=_reply_to_bot(reply, bot),
         is_mention_bot=_mentions_bot(message, bot),
-        created_at=message.date.timestamp(),
     )
 
 

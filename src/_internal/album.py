@@ -11,10 +11,12 @@ from typing import Any, NewType
 
 from aiogram.types import Message, TelegramObject
 
+from finshin_sdk import BaseLogger
 from finshin_sdk.domain.ids import ChatId, UserId
 
-from .._fields import sender_id
-from .._log import fail
+from .fields import sender_id
+
+_logger = BaseLogger("Adapter")
 
 # 分发器交下的事件链入口
 UpdateHandler = Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]]
@@ -101,4 +103,4 @@ class AlbumCollector:
         try:
             await self._on_flush(batch)
         except Exception as e:  # 放行链上的异常已脱离分发器，此处兜住不外溢
-            fail("相册放行失败", e)
+            _logger.error("相册放行失败", e)

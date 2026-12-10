@@ -14,9 +14,9 @@ from finshin_sdk.contracts import (
 from finshin_sdk.domain.ids import PlatformCode
 
 from ._interaction import TelegramInteractionPort
+from ._internal.session import SSLUnverifiedSession
+from ._internal.session import is_link_failure as _is_link_failure
 from ._normalize import NormalizeMiddleware
-from ._session import SSLUnverifiedSession
-from ._session import is_link_failure as _is_link_failure
 
 
 class TelegramAdapter(BaseAdapter):

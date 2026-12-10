@@ -53,6 +53,28 @@ def kind_of(content_type: str) -> ContentKind:
             return ContentKind.UNKNOWN
 
 
+def file_id_of(message: Message, kind: ContentKind) -> str:
+    """取媒体消息的远端标识
+
+    - 照片取末档整图，音频含语音条
+    - 缺件与未知种类都回空串
+    """
+    match kind:
+        case ContentKind.PHOTO:
+            return message.photo[-1].file_id if message.photo else ""
+        case ContentKind.DOCUMENT:
+            return message.document.file_id if message.document else ""
+        case ContentKind.VIDEO:
+            return message.video.file_id if message.video else ""
+        case ContentKind.ANIMATION:
+            return message.animation.file_id if message.animation else ""
+        case ContentKind.AUDIO:
+            audio = message.audio or message.voice
+            return audio.file_id if audio else ""
+        case _:
+            return ""
+
+
 def display_name(message: Message) -> str:
     """取发言人显示名
 
