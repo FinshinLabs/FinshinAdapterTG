@@ -4,7 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 package-dir = { "finshin_adapter_tg" = "src" }
-packages = ["finshin_adapter_tg", "finshin_adapter_tg._internal"]
+packages = [
+    "finshin_adapter_tg",
+    "finshin_adapter_tg._internal",
+    "finshin_adapter_tg.migration",
+]
+
+[tool.setuptools.package-data]
+"finshin_adapter_tg.migration" = ["0.4.0/*.py"]
 
 [project]
 name = "finshin-adapter-tg"

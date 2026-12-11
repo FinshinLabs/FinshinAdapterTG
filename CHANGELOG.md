@@ -28,6 +28,7 @@
 ### ✨ Added
 
 - **被引媒体随事件交出**：被引消息带媒体时 `reply_media` 按条目给出。
+- **代理旧键迁移**：`adapter.tg.proxy` 的 `proxy_mode`、`proxy` 改叫 `mode`、`url`，新键已在时保留新键。
 
 ### 🔧 Changed
 
