@@ -5,25 +5,24 @@
 
 本体与 Telegram 之间的那一层，实现接口包 `finshin-sdk` 的适配器契约，由本体装载。依赖与区间见仓根的 `pyproject.toml`。
 
-## 功能与特性
+## 能做什么
 
-- 用 `aiogram 3.x` 长轮询接入 Telegram，由本体装载。
-- 在「环境维护」的「管理平台组件」里在线安装、更新与切换版本，与本机接口包不兼容的版本不给装，实例在用的平台不给卸。
-- 代理默认自动模式：填了地址优先用它，不通自动尝试系统代理与直连，可强制仅配置代理、仅系统代理或仅直连。
+- 新建实例时选择 Telegram，填写 Bot Token。适配器使用 `aiogram 3.x` 长轮询接收消息。
+- 代理默认自动模式：填了地址优先用它，不通自动尝试系统代理与直连。可强制仅配置代理、仅系统代理或仅直连。
 - 全不通时提示启动代理软件或 TUN，代理地址有问题时确认监听端口与地址。
 
 ## 放在哪儿
 
-本仓不单独开发：clone 进主仓的 `finshin/adapter/tg`，改动在那棵目录里做，代码在 `src` 那一层。挂载与更新的步骤见 [挂载子仓](https://github.com/FinshinLabs/FinshinImpact/blob/main/docs/development.md#挂载子仓)。
+主仓挂载点是 `finshin/adapter/tg/`，源码在 `src/`。分发名 `finshin-adapter-tg`，导入包名 `finshin_adapter_tg`，平台码 `tg`。更新步骤见 [挂载子仓](https://github.com/FinshinLabs/FinshinImpact/blob/main/docs/development.md#挂载子仓)。
 
 ## 跑法
 
-```powershell
-# 在主仓根执行
-python -m pytest finshin/adapter/tg/tests
-```
+修改源码后，在主仓根目录重装适配器并运行测例：
 
-改过 `src/` 先重装再跑：`.venv\Scripts\uv.exe sync --all-packages --reinstall-package finshin-adapter-tg`，测试读的是装进环境的那一份。
+```powershell
+.venv\Scripts\uv.exe sync --all-packages --reinstall-package finshin-adapter-tg
+.venv\Scripts\python.exe -m pytest finshin/adapter/tg/tests -q
+```
 
 ## 声明与规范
 

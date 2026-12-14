@@ -4,6 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 package-dir = { "finshin_adapter_tg" = "src" }
+# 源码目录叫 src 不叫 finshin_adapter_tg，自动发现认不出这层映射，只能逐个子包列出
 packages = [
     "finshin_adapter_tg",
     "finshin_adapter_tg._internal",
