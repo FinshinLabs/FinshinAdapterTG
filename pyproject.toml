@@ -10,7 +10,7 @@ package-dir = { "finshin_adapter_tg" = "src" }
 
 [project]
 name = "finshin-adapter-tg"
-version = "0.3.0"
+version = "0.4.0"
 description = "Finshin Impact 的 Telegram 适配器"
 requires-python = ">=3.11,<4.0"
 dependencies = [
