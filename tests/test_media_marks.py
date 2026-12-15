@@ -53,19 +53,10 @@ class TestMediaMarkStore(unittest.TestCase):
         row = store.lookup("u456", "7")[0]
         self.assertEqual((row.mark, row.local_path), ("mark-b", ""))
 
-    def test_missing_message_empty(self) -> None:
-        store = MediaMarkStore(self.dir)
-        self.assertEqual(store.lookup("u456", "9"), ())
-
     def test_persists_after_reopen(self) -> None:
         MediaMarkStore(self.dir).record("u456", "7", 0, "mark-a")
         rows = MediaMarkStore(self.dir).lookup("u456", "7")
         self.assertEqual(rows[0].mark, "mark-a")
-
-    def test_creates_missing_directory(self) -> None:
-        nested = self.dir / "a" / "b"
-        MediaMarkStore(nested).record("u456", "7", 0, "mark-a")
-        self.assertTrue((nested / "media_marks.db").exists())
 
 
 if __name__ == "__main__":

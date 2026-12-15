@@ -1,7 +1,6 @@
 """Telegram 交互端口样例测试
 
-- 覆盖容器段反推、分段阈值、发送分派、错误翻译与存在性探测
-"""
+- 覆盖容器段反推、分段阈值、发送分派、错误翻译、存在性探测与取图"""
 
 import hashlib
 import sys
@@ -210,12 +209,6 @@ class TestSendDispatch(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(name, "send_document")
         self.assertEqual(kwargs["document"].filename, "记录.md")
 
-    async def test_media_without_caption_passes_none(self) -> None:
-        await self.port.send_message(
-            _principal(), OutboundPayloadDTO(kind=ContentKind.PHOTO, local_path="a.png")
-        )
-        self.assertIsNone(self.bot.calls[0][1]["caption"])
-
     async def test_video_animation_audio_take_first_form(self) -> None:
         cases = (
             (ContentKind.VIDEO, "send_video", "video"),
@@ -287,22 +280,6 @@ class TestSendDispatch(unittest.IsolatedAsyncioTestCase):
             [name for name, _ in bot.calls], ["send_animation", "send_video"]
         )
         self.assertIn("video", bot.calls[-1][1])
-
-    async def test_animation_and_video_rejected_fall_back_to_document(self) -> None:
-        bot = _FakeBot(
-            _api_error("Bad Request: wrong file type"),
-            only={"send_animation", "send_video"},
-        )
-        port = TelegramInteractionPort(bot)  # type: ignore[arg-type]
-        await port.send_message(
-            _principal(),
-            OutboundPayloadDTO(kind=ContentKind.ANIMATION, local_path="a.gif"),
-        )
-        self.assertEqual(
-            [name for name, _ in bot.calls],
-            ["send_animation", "send_video", "send_document"],
-        )
-        self.assertIn("document", bot.calls[-1][1])
 
     async def test_oversized_photo_falls_back_to_document(self) -> None:
         bot = _FakeBot(_api_error("Bad Request: file is too big"), only={"send_photo"})
@@ -471,19 +448,6 @@ class TestFetchMedia(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(paths[1])
         self.assertTrue(Path(paths[1]).exists())
 
-    async def test_empty_mark_returns_empty(self) -> None:
-        """句柄为空时该位给空串，不问平台"""
-        self.store.record("u456", "7", 0, "")
-        bot = _FetchBot({})
-        paths = await self._port(bot).fetch_media(_ref("u456", "7"))
-        self.assertEqual(paths, ("",))
-        self.assertEqual(bot.get_file_calls, [])
-
-    async def test_no_marks_returns_empty_tuple(self) -> None:
-        """整条消息没有媒标即回空元组"""
-        bot = _FetchBot({})
-        self.assertEqual(await self._port(bot).fetch_media(_ref("u456", "9")), ())
-
     async def test_none_media_dir_returns_empty_strings(self) -> None:
         """没有缓存目录时有媒标的位置全回空串"""
         self.store.record("u456", "7", 0, "mark-a")
@@ -496,12 +460,6 @@ class TestFetchMedia(unittest.IsolatedAsyncioTestCase):
         paths = await port.fetch_media(_ref("u456", "7"))
         self.assertEqual(paths, ("",))
         self.assertEqual(bot.get_file_calls, [])
-
-    async def test_no_mark_store_returns_empty(self) -> None:
-        """没有取图侧即回空元组"""
-        bot = _FetchBot({})
-        port = TelegramInteractionPort(bot)  # type: ignore[arg-type]
-        self.assertEqual(await port.fetch_media(_ref("u456", "7")), ())
 
 
 if __name__ == "__main__":

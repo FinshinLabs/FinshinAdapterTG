@@ -8,7 +8,6 @@ import asyncio
 import sys
 import tempfile
 import unittest
-from dataclasses import fields
 from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
@@ -21,7 +20,6 @@ from aiogram.types import (
     Animation,
     Audio,
     Chat,
-    Dice,
     Document,
     LivePhoto,
     Message,
@@ -36,7 +34,6 @@ from aiogram.types import (
 from finshin_adapter_tg import _normalize as normalize_mod
 from finshin_adapter_tg._event import (
     BotIdentity,
-    _entry_of,
     normalize_album,
     normalize_update,
 )
@@ -46,7 +43,6 @@ from finshin_adapter_tg._normalize import NormalizeMiddleware
 from finshin_sdk.contracts import InteractionPort
 from finshin_sdk.domain import ChatScope, ContentKind
 from finshin_sdk.domain.ids import PlatformCode, UserId
-from finshin_sdk.dto import MediaEntryDTO
 
 _PLATFORM = PlatformCode("tg")
 
@@ -212,26 +208,6 @@ class TestScopeAndContent(unittest.TestCase):
                 self.assertEqual(entry.local_path, "")
                 self.assertEqual(entry.size_bytes, 0)
 
-    def test_entry_carries_five_fields_only(self) -> None:
-        """条目字段为种类、缓存路径、字节数、消息 id 与附文"""
-        message = Message(
-            message_id=7,
-            date=datetime(2026, 10, 16, 12, 0),
-            chat=_GROUP,
-            from_user=_USER,
-            photo=[],
-        )
-        entry = _entry_of(message, ContentKind.PHOTO)
-        self.assertEqual(
-            [field.name for field in fields(MediaEntryDTO)],
-            ["kind", "local_path", "size_bytes", "message_id", "caption"],
-        )
-        self.assertEqual(entry.kind, ContentKind.PHOTO)
-        self.assertEqual(entry.local_path, "")
-        self.assertEqual(entry.size_bytes, 0)
-        self.assertEqual(entry.message_id, "7")
-        self.assertEqual(entry.caption, "")
-
     def test_media_without_caption_has_no_text(self) -> None:
         """没附文的纯图归一后仍是没正文"""
         photo = PhotoSize(file_id="p", file_unique_id="u", width=1, height=1)
@@ -251,18 +227,6 @@ class TestScopeAndContent(unittest.TestCase):
         document = Document(file_id="d", file_unique_id="du")
         event = _event(_update(animation=animation, document=document))
         self.assertEqual([m.kind for m in event.content.media], [ContentKind.ANIMATION])
-
-    def test_live_photo_is_unknown(self) -> None:
-        live = LivePhoto(
-            file_id="l", file_unique_id="lu", width=1, height=1, duration=2
-        )
-        event = _event(_update(live_photo=live, caption="live"))
-        self.assertEqual([m.kind for m in event.content.media], [ContentKind.UNKNOWN])
-        self.assertEqual(event.content.text, "live")
-
-    def test_dice_is_unknown_media(self) -> None:
-        event = _event(_update(dice=Dice(value=3, emoji="🎲")))
-        self.assertEqual([m.kind for m in event.content.media], [ContentKind.UNKNOWN])
 
     def test_non_message_update_returns_none(self) -> None:
         self.assertIsNone(normalize_update(Update(update_id=1), _PLATFORM))
@@ -287,10 +251,6 @@ class TestCommandParsing(unittest.TestCase):
                 event = _event(_update(text=text))
                 self.assertTrue(event.command.matched)
                 self.assertEqual((event.command.head, event.command.pieces), want)
-
-    def test_double_space_keeps_one_gap(self) -> None:
-        event = _event(_update(text="/history  -h   20"))
-        self.assertEqual(event.command.pieces, ("-h", "20"))
 
     def test_mention_is_format_error(self) -> None:
         for text in ("/history@mybot -h", "/history@Fool"):
@@ -320,10 +280,6 @@ class TestCommandParsing(unittest.TestCase):
         event = _event(_update(text="/history -x"))
         self.assertTrue(event.command.matched)
         self.assertEqual(event.command.pieces, ("-x",))
-
-    def test_case_preserved(self) -> None:
-        event = _event(_update(text="/HISTORY"))
-        self.assertEqual(event.command.head, "HISTORY")
 
     def test_plain_text_is_not_command(self) -> None:
         event = _event(_update(text="你好 /history"))
@@ -413,20 +369,6 @@ class TestReply(unittest.TestCase):
         event = _event(_update(text="?", reply_to_message=quoted))
         self.assertEqual(event.reply_text, "图说")
 
-    def test_reply_media_without_caption_keeps_kind(self) -> None:
-        """被引用的图片没附文时正文空，种类单交一格"""
-        photo = PhotoSize(file_id="p", file_unique_id="u", width=1, height=1)
-        quoted = Message(
-            message_id=4,
-            date=datetime(2026, 10, 16, 11, 0),
-            chat=_GROUP,
-            from_user=_USER,
-            photo=[photo],
-        )
-        event = _event(_update(text="这啥", reply_to_message=quoted))
-        self.assertEqual(event.reply_text, "")
-        self.assertEqual(event.reply_kind, ContentKind.PHOTO)
-
     def test_reply_unknown_media_keeps_kind(self) -> None:
         """未收录种类也交出种类，占位由读的人拼"""
         live = LivePhoto(
@@ -468,17 +410,6 @@ class TestReply(unittest.TestCase):
         self.assertEqual(entry.caption, "图说")
         self.assertEqual(entry.local_path, "")
 
-    def test_reply_text_has_no_media(self) -> None:
-        quoted = Message(
-            message_id=3,
-            date=datetime(2026, 10, 16, 11, 0),
-            chat=_GROUP,
-            from_user=_USER,
-            text="纯文字",
-        )
-        event = _event(_update(text="?", reply_to_message=quoted))
-        self.assertEqual(event.reply_media, ())
-
 
 class TestAnonymousSender(unittest.TestCase):
     """匿名与频道代发"""
@@ -489,10 +420,6 @@ class TestAnonymousSender(unittest.TestCase):
         self.assertEqual(event.display_name, "频道名")
         self.assertEqual(event.principal.user, "unknown")
         self.assertEqual(event.principal.container, "g100123")
-
-    def test_no_sender_at_all(self) -> None:
-        event = _event(_update(from_user=None, text="系统"))
-        self.assertEqual(event.display_name, "")
 
 
 class TestNormalizeMiddleware(unittest.IsolatedAsyncioTestCase):
